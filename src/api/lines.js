@@ -96,6 +96,20 @@ const SEVERITY = {
   [LINE_STATUS.DISRUPTED]: 3,
 };
 
+/** The longest message published for a line. */
+export const MAX_MESSAGE = 500;
+
+/**
+ * A message cut cleanly at a word within the limit, with an ellipsis.
+ * @param {string} text
+ */
+export function boundMessage(text) {
+  if (text.length <= MAX_MESSAGE) return text;
+  const cut = text.slice(0, MAX_MESSAGE - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > MAX_MESSAGE / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /**
  * The status of every line out of a decoded alerts feed.
  *
@@ -137,10 +151,12 @@ export function parseAlerts(feed, { language, now = Date.now() }) {
   const result = [...lines.values()].map(({ messages, routeIds: _routeIds, ...line }) => ({
     ...line,
     // The message shown is the one of the status retained.
-    message: messages
-      .filter((entry) => entry.status === line.status)
-      .map((entry) => entry.text)
-      .join(' '),
+    message: boundMessage(
+      messages
+        .filter((entry) => entry.status === line.status)
+        .map((entry) => entry.text)
+        .join(' '),
+    ),
   }));
   return { timestamp: feed?.timestamp, lines: result };
 }

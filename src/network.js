@@ -58,6 +58,8 @@ export const NETWORK = {
    */
   gtfs: {
     url: `${FEEDS}/GTFS/google_transit.zip`,
+    // The terms the redistributed stop table stays under; written into gtfs/*.json.
+    termsUrl: 'http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf',
     // The names are already in mixed case ("Burnhamthorpe Rd At Cawthra Rd").
     stopName: (row) => tidyName(row.stop_name),
     // Every stop of the feed is a MiWay stop; the stations ("place_…", no

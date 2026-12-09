@@ -20,7 +20,7 @@ import {
   routeLabel as gtfsRouteLabel,
   zipEntries,
 } from '../scripts/update-stops.mjs';
-import { tidyName } from '../src/network.js';
+import { NETWORK, tidyName } from '../src/network.js';
 
 test('a stop code gives its name, its position and its GTFS stop_ids', () => {
   const stop = stopByCode('1402');
@@ -153,4 +153,18 @@ test('the ZIP reader finds a deflated file in an archive', () => {
   const entries = zipEntries(zip);
   assert.equal(entries.get('stops.txt')().toString(), 'stop_id\n1\n');
   assert.throws(() => zipEntries(Buffer.alloc(40)), /Not a ZIP/);
+});
+
+test('the City of Mississauga terms travel with the data and every text', async () => {
+  const { readFileSync } = await import('node:fs');
+  const url = NETWORK.gtfs.termsUrl;
+  assert.match(url, /^http:\/\/www5\.mississauga\.ca\/.*TermsofUse\.pdf$/);
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  for (const path of ['README.md', 'docs/en.md', 'docs/fr.md', 'THIRD_PARTY_NOTICES.md']) {
+    assert.ok(read(path).includes(url), `${path} lacks the terms URL`);
+  }
+  for (const path of ['gtfs/stops.json', 'gtfs/routes.json']) {
+    assert.equal(JSON.parse(read(path)).terms, url, `${path} lacks the terms field`);
+  }
+  assert.ok(read('scripts/update-stops.mjs').includes('NETWORK.gtfs.termsUrl'));
 });

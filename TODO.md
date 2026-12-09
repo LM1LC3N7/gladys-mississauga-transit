@@ -87,3 +87,16 @@ google_transit.zip`): no form, no copy needed.
 - Review r2 minors of the neighbour still open here too: scene doc note that
   999 also means outage, live next-retry delay, bilingual error for a cut
   body, frozen TripUpdates header (> 10 min) treated as stale.
+
+## Review r1 (lot 30)
+
+- Fixed: I1 (shared readings and `describeStop` age on the monotonic clock,
+  a negative age is stale), M1 (tests of alert titles), M2 (`terms` field in
+  gtfs/*.json written by update-stops, URL locked in four texts by a test),
+  M3 (line message bounded to 500 characters), M4 (headsign cut to 200 before
+  the regexes), M5 (tests of the MiWay `tidyHeadsign` edge cases).
+- Not done: M6 (stop-level Express alerts are ignored; to check on the first
+  real whole-line alert).
+- Worth porting to gladys-york-region-transit (not touched here): I1
+  (`src/devices/readings.js`, `describeStop`), M3 (`boundMessage`), M4
+  (`MAX_HEADSIGN`) and their tests (`test/readings.test.js`).

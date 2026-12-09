@@ -135,20 +135,20 @@ test('a stop description is cached for a day, and survives a failed refresh', as
       { minutes: 3 },
     ]),
   });
-  const description = await describeStop('1402', { now: NOW });
+  const description = await describeStop('1402', { mono: 1000 });
   assert.equal(formatRoutes(description), '2 → Downtown | Macewan, 17 → Downtown');
   assert.equal(description.name, 'City Centre Transit Terminal Platform D');
   // The trips seen at the stop name the route of a bare real-time prediction.
   assert.deepEqual(description.trips.get('T0'), { route: '2', headsign: 'Downtown | Macewan' });
-  await describeStop('1402', { now: NOW + 3_600_000 });
+  await describeStop('1402', { mono: 1000 + 3_600_000 });
   assert.equal(calls.length, 1);
   assert.equal(knownStop('1402'), description);
 
   restoreFetch();
   stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
-  const stale = await describeStop('1402', { now: NOW + 2 * 86_400_000 });
+  const stale = await describeStop('1402', { mono: 1000 + 2 * 86_400_000 });
   assert.equal(stale, description);
-  assert.equal(await describeStop('00000', { now: NOW }), null);
+  assert.equal(await describeStop('00000', { mono: 1000 }), null);
 });
 
 test('a route serving both directions lists both', async () => {
@@ -159,11 +159,47 @@ test('a route serving both directions lists both', async () => {
       { minutes: 3, headsign: 'West' },
     ]),
   });
-  assert.equal(formatRoutes(await describeStop('1402', { now: NOW })), '17 → West/East');
+  assert.equal(formatRoutes(await describeStop('1402', { mono: 1000 })), '17 → West/East');
 });
 
 test('distances', () => {
   assert.equal(distanceMeters(HOME, HOME), 0);
   const oneKmNorth = { lat: HOME.lat + 1 / 111.2, lon: HOME.lon };
   assert.ok(Math.abs(distanceMeters(HOME, oneKmNorth) - 1000) < 5);
+});
+
+test('MiWay headsigns: the edge cases of the direction letter', () => {
+  // No route to cut: the number stays, the headsign is kept as it is.
+  assert.equal(tidyHeadsign('10 N Bristol To Meadowvale', ''), '10 N Bristol To Meadowvale');
+  // A bare letter and a name: the letter moves behind.
+  assert.equal(tidyHeadsign('W Mall', ''), 'Mall (W)');
+  // "To" without a destination after it is part of the name.
+  assert.equal(tidyHeadsign('10 E Tomken To', '10'), 'Tomken To (E)');
+  // A word starting with a direction letter is not a direction.
+  assert.equal(tidyHeadsign('Eglinton Ave', ''), 'Eglinton Ave');
+  assert.equal(tidyHeadsign('10 North Service Rd', '10'), 'North Service Rd');
+  assert.equal(tidyHeadsign('', '10'), '');
+});
+
+test('a hostile headsign is cut and read in linear time', () => {
+  const hostile = `a${' '.repeat(80_000)}b`;
+  const started = performance.now();
+  const value = tidyHeadsign(hostile, '10');
+  assert.ok(performance.now() - started < 300, 'quadratic regex');
+  assert.ok(value.length <= 200);
+  assert.equal(tidyHeadsign(`x${' '.repeat(1000)}~ y`, '').length <= 200, true);
+});
+
+test('the stop description ages on the monotonic clock, never on the wall clock', async (t) => {
+  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 1 }]) });
+  await describeStop('1402', { mono: 5_000_000 });
+  // A wall clock jumping a day ahead ages nothing.
+  t.mock.method(Date, 'now', () => NOW + 86_400_000 * 3);
+  await describeStop('1402', { mono: 5_000_000 + 1000 });
+  assert.equal(calls.length, 1);
+  // A time before the recorded one is stale, never fresh.
+  await describeStop('1402', { mono: 4_000_000 });
+  assert.equal(calls.length, 2);
+  await describeStop('1402', { mono: 4_000_000 + 2000 });
+  assert.equal(calls.length, 2);
 });

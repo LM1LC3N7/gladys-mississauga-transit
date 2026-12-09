@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import {
   classifyAlert,
   fetchLineStatus,
+  boundMessage,
   isActive,
+  MAX_MESSAGE,
   LINE_STATUS,
   parseAlerts,
   pickText,
@@ -136,4 +138,41 @@ test('the status is read from the open alerts feed, without a key', async () => 
   assert.equal(calls[0].url, NETWORK.realtime.alertsUrl);
   // Some operators refuse a strict protobuf Accept header (HTTP 406): */* is kept.
   assert.match(calls[0].headers.Accept, /\*\/\*/);
+});
+
+test('a title that only starts with a number is not a route name', () => {
+  const tidy = (titles, description = 'What happens.') =>
+    NETWORK.realtime.tidyAlerts({
+      timestamp: 1,
+      alerts: [
+        {
+          headerText: titles.map((text) => ({ text, language: 'en' })),
+          descriptionText: [{ text: description, language: 'en' }],
+        },
+      ],
+    }).alerts[0].headerText[0].text;
+  // A sentence or a count after the number: a real title, kept.
+  assert.equal(tidy(['101 Dundas Express detour.']), '101 Dundas Express detour.');
+  assert.equal(tidy(['101 Dundas Express 2']), '101 Dundas Express 2');
+  assert.equal(tidy(['10 Bristol: detour']), '10 Bristol: detour');
+  assert.equal(tidy(['Detour']), 'Detour');
+  // Route names alone give way to the description...
+  assert.equal(tidy(['10 Bristol']), 'What happens.');
+  assert.equal(tidy(['45/45A Winston Churchill']), 'What happens.');
+  // ...but only when every title is one: a mix keeps its titles.
+  assert.equal(tidy(['10 Bristol', '10 Bristol: detour']), '10 Bristol');
+  assert.equal(tidy(['10 Bristol', 'Detour on Bristol']), '10 Bristol');
+});
+
+test('the message of a line is bounded, cut at a word', () => {
+  const long = Array.from({ length: 4000 }, (_, index) => `word${index}`).join(' ');
+  const status = read([lineAlert('109', long)]);
+  const message = status.lines.find((line) => line.id === '109').message;
+  assert.ok(message.length <= MAX_MESSAGE, `length ${message.length}`);
+  assert.ok(message.length > MAX_MESSAGE - 20);
+  assert.ok(message.endsWith('…'));
+  assert.match(message.slice(0, -1), /word\d+$/);
+  assert.equal(boundMessage('short'), 'short');
+  assert.equal(boundMessage('x'.repeat(MAX_MESSAGE)), 'x'.repeat(MAX_MESSAGE));
+  assert.equal(boundMessage('x'.repeat(MAX_MESSAGE + 1)).length, MAX_MESSAGE);
 });

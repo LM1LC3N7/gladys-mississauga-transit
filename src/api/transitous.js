@@ -84,7 +84,11 @@ function entryRoute(entry) {
  * @param {string} route
  */
 export function tidyHeadsign(headsign, route) {
-  let value = String(headsign ?? '').trim();
+  // A headsign is a few words: the cap keeps the regexes below linear on a
+  // hostile one (80 000 spaces).
+  let value = String(headsign ?? '')
+    .trim()
+    .slice(0, MAX_HEADSIGN);
   const prefix = `${route} `;
   if (route && value.toLowerCase().startsWith(prefix.toLowerCase())) {
     value = value.slice(prefix.length);
@@ -167,7 +171,10 @@ export async function stopTimes(code, { count = 10 } = {}) {
   return lists.flat().sort((a, b) => a.time - b.time);
 }
 
-/** @type {Map<string, { at: number, value: object }>} */
+/** The longest headsign read; the rest is cut. */
+const MAX_HEADSIGN = 200;
+
+/** @type {Map<string, { at: number, value: object }>} per stop; `at` on the monotonic clock. */
 const descriptions = new Map();
 
 /** Forget every stop description (tests). */
@@ -184,14 +191,15 @@ export function clearTransitousCache() {
  * name).
  *
  * @param {string} code
- * @param {{ now?: number }} [options]
+ * @param {{ mono?: number }} [options] `mono`: monotonic time, the age of the cache
  * @returns {Promise<{ code: string, name: string,
  *   routes: { route: string, headsigns: string[] }[],
  *   trips: Map<string, { route: string, headsign: string }> } | null>}
  */
-export async function describeStop(code, { now = Date.now() } = {}) {
+export async function describeStop(code, { mono = performance.now() } = {}) {
   const cached = descriptions.get(code);
-  if (cached && now - cached.at < DESCRIPTION_MAX_AGE_MS) {
+  // Monotonic age; a negative one is stale.
+  if (cached && mono - cached.at >= 0 && mono - cached.at < DESCRIPTION_MAX_AGE_MS) {
     return cached.value;
   }
   const stop = stopByCode(code);
@@ -215,7 +223,7 @@ export async function describeStop(code, { now = Date.now() } = {}) {
       .map(([route, headsigns]) => ({ route, headsigns }))
       .sort((a, b) => a.route.localeCompare(b.route, 'en', { numeric: true }));
     const value = { code, name: stop.name, routes, trips };
-    descriptions.set(code, { at: now, value });
+    descriptions.set(code, { at: mono, value });
     return value;
   } catch (err) {
     logger.debug(`Stop ${code} could not be described: ${err.message}`);

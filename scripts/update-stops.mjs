@@ -267,13 +267,13 @@ async function main() {
   // One stop per line: the diff of a regeneration then reads stop by stop.
   writeFileSync(
     'gtfs/stops.json',
-    `{"generated":"${generated}","source":${JSON.stringify(url)},"stops":[\n` +
+    `{"generated":"${generated}","source":${JSON.stringify(url)},"terms":${JSON.stringify(NETWORK.gtfs.termsUrl)},"stops":[\n` +
       stops.map((stop) => JSON.stringify(stop)).join(',\n') +
       '\n]}\n',
   );
   writeFileSync(
     'gtfs/routes.json',
-    `${JSON.stringify({ generated, source: url, routes }, null, 1)}\n`,
+    `${JSON.stringify({ generated, source: url, terms: NETWORK.gtfs.termsUrl, routes }, null, 1)}\n`,
   );
   console.log(
     `${stops.length} stop codes (${stops.filter((stop) => stop[6]).length} timetable only), ` +
