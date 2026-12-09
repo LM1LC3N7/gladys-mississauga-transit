@@ -100,3 +100,7 @@ google_transit.zip`): no form, no copy needed.
 - Worth porting to gladys-york-region-transit (not touched here): I1
   (`src/devices/readings.js`, `describeStop`), M3 (`boundMessage`), M4
   (`MAX_HEADSIGN`) and their tests (`test/readings.test.js`).
+
+## Next patch
+
+Review r2 minors: test the Date.now default of describeStop, lock the terms field written by update-stops with a test, read Express alerts at stop level.
