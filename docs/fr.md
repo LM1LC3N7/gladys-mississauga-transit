@@ -1,67 +1,170 @@
-# Template de démonstration
+# Mississauga Transit (MiWay)
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Les **prochains passages des bus MiWay** en temps réel et l’**état des lignes
+MiWay Express** près de chez vous, dans Gladys.
 
-## Ce que vous obtenez
+Intégration non officielle : elle n’est ni affiliée à MiWay ni à la Ville de
+Mississauga, ni approuvée par elles. Elle n’affiche aucun logo MiWay ni de la
+Ville : les conditions d’utilisation de la Ville de Mississauga les
+interdisent sans son accord écrit.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Elle a été essayée sur les vrais flux MiWay, jamais testée dans une vraie
+maison : dites-nous sur le forum Gladys comment elle se comporte chez vous.
 
-## Configuration
+## Démarrer en 3 étapes
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+Aucune connaissance technique ni aucun compte : il n’y a **rien à créer,
+aucune clé**.
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+1. **Vérifiez l’adresse de votre maison dans Gladys** : _Paramètres →
+   Maisons_. La maison doit avoir une position sur la carte. L’intégration
+   s’en sert pour trouver les arrêts proches. La position reste dans votre
+   Gladys.
+2. **Installez l’intégration** depuis le catalogue, et acceptez l’accès à la
+   position de la maison. Ouvrez sa page de configuration et cliquez sur
+   **Enregistrer**, sans rien remplir.
+3. Ouvrez l’onglet **Découverte** de l’intégration. Les 3 arrêts les plus
+   proches de chez vous y sont proposés, avec leur nom et la direction de
+   leurs lignes, ex. « MiWay – City Centre Transit Terminal Platform E (61 →
+   Sheridan College (N)) », ainsi que l’appareil **MiWay – Express**. Cliquez
+   sur **Ajouter** sur ceux que vous voulez.
 
-## Actions
+C’est tout. Vous avez maintenant les **prochains passages** à chaque arrêt et
+l’état des lignes Express.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Le message en haut de la page de configuration vous dit quoi faire ensuite.
+Par exemple : « Prêt : 3 arrêts et les lignes à ajouter. Ouvrez l’onglet
+Découverte… ».
+
+Les noms des appareils commencent par **MiWay –** : faciles à retrouver dans
+la liste des appareils de Gladys. Vous pouvez les renommer librement dans
+Gladys.
+
+### Afficher les passages sur le tableau de bord
+
+1. Ouvrez le tableau de bord, puis cliquez sur **Modifier**.
+2. Ajoutez un widget et choisissez **Passages MiWay**.
+3. Choisissez l’arrêt, puis enregistrez.
+
+Le widget **État des lignes Express** s’ajoute de la même façon.
+
+Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
+**~** et sont gris : « ~12 min » veut dire « prévu dans 12 minutes ».
+
+## D’où viennent les passages
+
+- **Bus** : les prévisions en temps réel de MiWay (GTFS-Realtime, ouvert,
+  sans clé), lues une fois par minute pour tous vos arrêts d’un coup. MiWay
+  les refait environ toutes les 15 secondes ; l’intégration ne les lit pas
+  plus d’une fois toutes les 30 secondes.
+- **Directions et descriptions des arrêts** : Transitous, un service
+  communautaire gratuit, interrogé environ une fois par jour et par arrêt (un
+  redémarrage de l’intégration le réinterroge).
+- **État des lignes Express** : les alertes de service MiWay, lues toutes les
+  2 minutes.
+
+Quand un serveur MiWay répond par une erreur, est surchargé (HTTP 429, 5xx) ou
+ne répond pas, l’intégration le laisse tranquille une minute, puis 2, 4…
+jusqu’à 6 heures, ou plus longtemps si le serveur le demande (`Retry-After`,
+plafonné à 6 heures). Cette pause survit à un redémarrage de l’intégration. Une
+lecture en échec ne change rien aux appareils ; après 3 lectures en échec
+d’affilée (ou 5 minutes), ils affichent 999 et une ligne vide (arrêts),
+`Inconnu` (lignes Express) et « Pas de données pour l’instant » dans le
+résumé, et la ligne d’état de l’intégration dit quand aura lieu le prochain
+essai, jusqu’à la prochaine bonne lecture. Les widgets et les actions de scène
+le disent aussi.
+
+## Surveiller d’autres arrêts (travail, école…)
+
+Pour un arrêt loin de chez vous :
+
+1. En bas de la page de configuration, cliquez sur **Chercher un arrêt**.
+   Tapez une rue, un terminus ou le numéro de l’arrêt, ex. « City Centre
+   Transit Terminal » ou « Burnhamthorpe Cawthra ».
+2. La réponse liste les arrêts avec leur numéro et la direction de leurs
+   lignes, ex. `1402 — City Centre Transit Terminal Platform D (17 → …)`.
+3. Copiez le numéro (`1402`) dans **Arrêts**, enregistrez, puis ajoutez
+   l’arrêt dans l’onglet **Découverte**.
+
+Le numéro est celui inscrit sur le panneau de l’arrêt MiWay, sur quatre
+positions (`0477`). Les zéros du début peuvent être omis : `477` est l’arrêt `0477`. Chaque quai d’un
+terminus a son propre numéro (City Centre Transit Terminal Platform D est
+`1402`, Platform E est `0477`).
+
+### Pour aller plus loin
+
+Le champ **Arrêts** accepte plusieurs numéros séparés par des virgules, un
+filtre de lignes après `@` et un nom après `:`.
+
+| Saisie                   | Signification                                |
+| ------------------------ | -------------------------------------------- |
+| `1402`                   | toutes les lignes qui passent à l’arrêt 1402 |
+| `1402@17`                | la ligne 17 seulement                        |
+| `1402@17\|2`             | les lignes 17 et 2                           |
+| `1402@17:Bus du travail` | la ligne 17, affichée « Bus du travail »     |
+| `1406@109`               | la 109 Meadowvale Express, quai A            |
+| `0477`                   | l’arrêt 0477 (aussi tapé `477`)              |
+
+Les lignes portent leur numéro, comme sur les panneaux : `1`, `45A`, `109`.
+
+## Ce que contient chaque appareil
+
+**Arrêt :**
+
+- **Prochain passage**, **Passage 2**… : les minutes d’attente. 999 veut dire
+  qu’aucun passage n’arrive, ou qu’il n’y a pas de données pour l’instant.
+- **Ligne du prochain passage**… : la ligne (« 17 », « 109 »).
+- **Prochains passages** : un résumé, ex. `17 3 min · 109 11 min`.
+
+**Express :** pour chaque ligne Express (101, 103, 107, 108, 109, 110, 126,
+135), un **état** (`Normal`, `Perturbé`, `Avis` ou `Inconnu`) et le
+**message** de l’alerte MiWay. Pas de service, service réduit ou gros retards
+sont une perturbation ; un détour ou toute autre annonce est un avis. Les
+alertes sur un seul arrêt (arrêt déplacé, fermé pour travaux) ne changent pas
+l’état d’une ligne. `Inconnu` : le flux d’alertes MiWay a plus de 10 minutes,
+ou n’a pas pu être lu depuis un moment.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+**Déclencheurs :**
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Passage imminent** : un passage descend sous 1, 2, 3, 5, 10 ou 15
+  minutes. Exemple : « quand la 17 est à 5 minutes, allumer l’entrée ».
+- **État d’une ligne modifié** : une ligne Express est perturbée, revient à
+  la normale ou reçoit un avis. Exemple : « si la 109 est perturbée,
+  m’envoyer un message ».
 
-## Tableau de bord
+**Actions :**
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- **Lire les prochains passages** : ex. un message chaque matin « Votre 17
+  passe dans {{minutes}} minutes ».
+- **Lire l’état d’une ligne** : renvoie l’état, le message MiWay et `normal`
+  (vrai ou faux).
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+| Message ou symptôme                                                | Que faire                                                                                                   |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| « renseignez l’adresse de votre maison »                           | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.       |
+| « Gladys n’a pas partagé la position de votre maison »             | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.                 |
+| Rien dans l’onglet Découverte                                      | Lisez le message de la page de configuration : il dit ce qui manque.                                        |
+| « L’arrêt … n’est pas dans la liste des arrêts MiWay »             | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l’intégration.     |
+| « MiWay a mal répondu ces derniers temps : prochain essai dans … » | Rien à faire : l’intégration réessaie d’elle-même à ce moment-là ; les appareils affichent 999 / `Inconnu`. |
+| Un arrêt reste à 999                                               | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.        |
+
+## Vie privée, données et licences
+
+- La position de la maison ne sert qu’à chercher les arrêts proches, dans la
+  liste fournie avec l’intégration : elle n’est envoyée nulle part.
+- Données : le GTFS statique MiWay (la liste des arrêts, mise à jour à chaque
+  version), le temps réel et les alertes MiWay, mis à disposition par la Ville
+  de Mississauga selon ses
+  [conditions d’utilisation](http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)
+  (licence ouverte ; quiconque reçoit les données est lié par ces
+  conditions). Les données sont fournies « en l’état », sans garantie de la
+  Ville. Flux : [MiWay, téléchargements pour développeurs](https://www.mississauga.ca/miway-transit/developer-download/).
+- MiWay et son logo sont des marques de la Ville de Mississauga ; cette
+  intégration est non officielle, ni affiliée à elle, ni approuvée par elle.
+- Directions et descriptions des arrêts : [Transitous](https://transitous.org/sources/),
+  service communautaire gratuit, à partir des données MiWay.
+- Code de l’intégration : licence Apache 2.0.

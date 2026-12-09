@@ -1,61 +1,164 @@
-# Demo Devices Template
+# Mississauga Transit (MiWay)
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+The **next MiWay bus departures** in real time and the **status of the MiWay
+Express routes** near your home, in Gladys.
 
-## What you get
+Unofficial integration: it is not affiliated with, nor endorsed by, MiWay or
+the City of Mississauga. It carries no MiWay or City logo: the City of
+Mississauga Terms of Use forbid them without the City's written consent.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+It was tested against the live MiWay feeds, never in a real home: tell us on
+the Gladys forum how it behaves for you.
 
-## Configuration
+## Get started in 3 steps
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+No technical knowledge is needed, and no account: there is **nothing to
+create, no key**.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+1. **Check the address of your house in Gladys**: _Settings → Houses_. The
+   house must have a position on the map. The integration uses it to find the
+   stops near you. The position stays in your Gladys.
+2. **Install the integration** from the integration catalog, and accept the
+   access to the house location. Open its configuration page and press
+   **Save**, without filling anything in.
+3. Open the **Discover** tab of the integration. The 3 stops closest to your
+   home are offered there, with their name and the direction of their routes,
+   e.g. "MiWay – City Centre Transit Terminal Platform E (61 → Sheridan
+   College (N))", as well as the **MiWay – Express** device. Press **Add** on
+   each one you want.
 
-## Actions
+That's it. You now get the **next departures** at each stop and the status of
+the Express routes.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+The message at the top of the configuration page tells you what to do next.
+For example: "Ready: 3 stops and the lines to add. Open the Discover tab…".
+
+Device names start with **MiWay –**, so they are easy to find in the device
+list of Gladys. You can rename them freely in Gladys.
+
+### Showing the departures on the dashboard
+
+1. Open the dashboard, then press **Edit**.
+2. Add a widget and choose **MiWay departures**.
+3. Choose the stop, then save.
+
+The **Express route status** widget is added the same way.
+
+Departures tracked in real time are green. Scheduled times carry a **~** and
+are grey: "~12 min" means "scheduled in 12 minutes".
+
+## Where the departures come from
+
+- **Buses**: the MiWay real-time predictions (GTFS-Realtime, open, no key),
+  read once a minute for all your stops at once. MiWay rebuilds them about
+  every 15 seconds; the integration never reads them more often than every 30
+  seconds.
+- **Directions and stop descriptions**: Transitous, a free community
+  service, asked about once a day per stop (a restart of the integration
+  asks again).
+- **Express route status**: the MiWay service alerts, read every 2 minutes.
+
+When a MiWay server answers with an error, is overloaded (HTTP 429, 5xx) or
+does not answer, the integration leaves it alone for a minute, then 2, 4…
+up to 6 hours, or longer if the server asks for it (`Retry-After`, capped at
+6 hours). This pause survives a restart of the integration. One failed
+read changes nothing on the devices; after 3 failed reads in a row (or 5
+minutes), they show 999 and an empty route (stops), `Unknown` (Express
+routes) and “No data right now” in the summary, and the status line of the
+integration says when the next try is, until the next good read. The
+widgets and the scene actions say it too.
+
+## Watching other stops (work, school…)
+
+For a stop far from home:
+
+1. At the bottom of the configuration page, press **Find a stop**. Type a
+   street, a terminal or the stop number, e.g. "City Centre Transit
+   Terminal" or "Burnhamthorpe Cawthra".
+2. The answer lists the stops with their number and the direction of their
+   routes, e.g. `1402 — City Centre Transit Terminal Platform D (17 → …)`.
+3. Copy the number (`1402`) in **Stops**, save, then add the stop in the
+   **Discover** tab.
+
+The number is the 4-digit one written on the MiWay stop sign. Leading zeros
+may be left out: `477` is stop `0477`. Each platform of a terminal has its
+own number (City Centre Transit Terminal Platform D is `1402`, Platform E is
+`0477`).
+
+### Going further
+
+The **Stops** field accepts several numbers separated by commas, a route
+filter after `@` and a name after `:`.
+
+| Entry                 | Meaning                                |
+| --------------------- | -------------------------------------- |
+| `1402`                | every route calling at stop 1402       |
+| `1402@17`             | route 17 only                          |
+| `1402@17\|2`          | routes 17 and 2                        |
+| `1402@17:Bus to work` | route 17, displayed as "Bus to work"   |
+| `1406@109`            | the 109 Meadowvale Express, Platform A |
+| `0477`                | stop 0477 (also typed `477`)           |
+
+Routes are named by their number, as signed: `1`, `45A`, `109`.
+
+## What each device holds
+
+**Stop:**
+
+- **Next departure**, **Departure 2**…: the minutes to wait. 999 means no
+  departure is coming, or no data right now.
+- **Next departure route**…: the route ("17", "109").
+- **Next departures**: a summary, e.g. `17 3 min · 109 11 min`.
+
+**Express:** for each Express route (101, 103, 107, 108, 109, 110, 126,
+135), a **status** (`Normal`, `Disrupted`, `Notice` or `Unknown`) and the
+**message** of the MiWay alert. No service, reduced service or major delays
+are a disruption; a detour or any other announcement is a notice. Alerts about
+a single stop (a stop moved, closed for works) do not change the status of a
+route. `Unknown`: the MiWay alerts feed is more than 10 minutes old, or has
+not been read for a while.
 
 ## Scenes
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+**Triggers:**
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+- **Departure approaching**: a departure gets under 1, 2, 3, 5, 10 or 15
+  minutes. Example: "when the 17 is 5 minutes away, turn the hall light on".
+- **Line status changed**: an Express route is disrupted, gets back to
+  normal, or receives a notice. Example: "if the 109 is disrupted, send me a
+  message".
 
-## Dashboard
+**Actions:**
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+- **Read the next departures**: e.g. a message every morning "Your 17 comes in
+  {{minutes}} minutes".
+- **Read a line status**: returns the status, the MiWay message and `normal`
+  (true or false).
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+| Message or symptom                                | What to do                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| "set the address of your house"                   | _Settings → Houses_: place the house on the map, then save the configuration of the integration again. |
+| "Gladys did not share the location of your house" | Reinstall the integration and accept the location access, or type stop numbers.                        |
+| Nothing in the Discover tab                       | Read the message of the configuration page: it says what is missing.                                   |
+| "Stop … is not in the MiWay stop list"            | Check the number on the sign. A brand new stop comes with the next version of the integration.         |
+| "MiWay did not answer well lately: next try in …" | Nothing to do: the integration tries again by itself at that time; the devices show 999 / `Unknown`.   |
+| A stop stays at 999                               | No departure coming (at night), or a route filter matching no route of the stop.                       |
+
+## Privacy, data and licences
+
+- The house location is only used to look the nearby stops up, in the stop
+  list shipped with the integration: it is sent nowhere.
+- Data: the MiWay static GTFS (the stop list, updated with every version),
+  the MiWay real time and the MiWay alerts, made publicly available by the
+  City of Mississauga under its
+  [Terms of Use](http://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf)
+  (open licence; anyone receiving the data is bound by these terms). The data
+  comes "as is", without any guarantee from the City. Feeds:
+  [MiWay developer download](https://www.mississauga.ca/miway-transit/developer-download/).
+- MiWay and its logo are trademarks of the City of Mississauga; this
+  integration is unofficial, not affiliated with nor endorsed by the City.
+- Directions and stop descriptions: [Transitous](https://transitous.org/sources/),
+  a free community service, from the MiWay data.
+- Integration code: Apache 2.0 licence.
