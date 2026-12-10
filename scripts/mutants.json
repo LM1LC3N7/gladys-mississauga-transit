@@ -148,5 +148,11 @@
     "file": "src/network.js",
     "from": "return routeOnly && described ?",
     "to": "return routeOnly ?"
+  },
+  {
+    "name": "the localized title is read as a plain text",
+    "file": "src/widgets/index.js",
+    "from": "name !== null && typeof name === 'object'",
+    "to": "false"
   }
 ]
