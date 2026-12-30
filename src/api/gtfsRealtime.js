@@ -22,9 +22,12 @@
 //   FeedMessage    header = 1, entity = 2
 //   FeedHeader     timestamp = 3
 //   FeedEntity     id = 1, is_deleted = 2, trip_update = 3, alert = 5
-//   TripUpdate     trip = 1, stop_time_update = 2, timestamp = 4
-//   TripDescriptor trip_id = 1, start_date = 3, schedule_relationship = 4,
-//                  route_id = 5, direction_id = 6, modified_trip = 7
+//   TripUpdate     trip = 1, stop_time_update = 2, timestamp = 4,
+//                  trip_properties = 6
+//   TripProperties trip_id = 1, trip_headsign = 5
+//   TripDescriptor trip_id = 1, start_time = 2, start_date = 3,
+//                  schedule_relationship = 4, route_id = 5, direction_id = 6,
+//                  modified_trip = 7
 //   ModifiedTripSelector affected_trip_id = 2
 //   StopTimeUpdate stop_sequence = 1, arrival = 2, departure = 3, stop_id = 4,
 //                  schedule_relationship = 5
@@ -40,7 +43,13 @@
 // -----------------------------------------------------------------------------
 
 /** TripDescriptor.ScheduleRelationship values the integration acts upon. */
-export const TRIP_SCHEDULE_RELATIONSHIP = { SCHEDULED: 0, ADDED: 1, UNSCHEDULED: 2, CANCELED: 3 };
+export const TRIP_SCHEDULE_RELATIONSHIP = {
+  SCHEDULED: 0,
+  ADDED: 1,
+  UNSCHEDULED: 2,
+  CANCELED: 3,
+  DELETED: 7,
+};
 
 /** StopTimeUpdate.ScheduleRelationship values the integration acts upon. */
 export const STOP_SCHEDULE_RELATIONSHIP = { SCHEDULED: 0, SKIPPED: 1, NO_DATA: 2 };
@@ -271,6 +280,8 @@ function readTripDescriptor(reader) {
   forEachField(reader, (field, wire) => {
     if (field === 1 && wire === WIRE.LENGTH_DELIMITED) {
       trip.tripId = reader.readString();
+    } else if (field === 2 && wire === WIRE.LENGTH_DELIMITED) {
+      trip.startTime = reader.readString();
     } else if (field === 3 && wire === WIRE.LENGTH_DELIMITED) {
       trip.startDate = reader.readString();
     } else if (field === 4 && wire === WIRE.VARINT) {
@@ -298,23 +309,63 @@ function readTripDescriptor(reader) {
   return trip;
 }
 
+/** The longest headsign kept from the feed: a destination is a few words. */
+const MAX_FEED_HEADSIGN = 200;
+
 /**
- * One TripUpdate: its trip, and the updates of the watched stops only. The
- * trip descriptor may come after the stop time updates on the wire (protobuf
- * does not order fields), so the matching updates are collected first and
- * paired with the trip at the end.
+ * TripProperties -> its trip_id and trip_headsign. Halifax (a sister) writes the
+ * headsign of every trip there ("1 SPRING GARDEN TO MUMFORD TERM"), and the
+ * trip_id too: a second TripUpdate of the same vehicle comes with an empty
+ * trip descriptor and the trip named here only.
+ */
+function readTripProperties(reader) {
+  const properties = {};
+  forEachField(reader, (field, wire) => {
+    if (field === 1 && wire === WIRE.LENGTH_DELIMITED) {
+      properties.tripId = reader.readString();
+    } else if (field === 5 && wire === WIRE.LENGTH_DELIMITED) {
+      properties.headsign = reader.readString().slice(0, MAX_FEED_HEADSIGN);
+    } else {
+      return false;
+    }
+    return true;
+  });
+  return properties;
+}
+
+/**
+ * One TripUpdate: its trip, and the updates of the watched stops only, those of
+ * the last stop it lists marked `lastListed`: the terminus as a rule, but a feed
+ * may stop short of it (src/api/board.js decides). `nextScheduled` is the
+ * timetable time of the first stop it lists: the next stop, for a feed that drops
+ * the stops behind the vehicle. The trip descriptor may come after the stop time
+ * updates on the wire (protobuf does not order fields), so the matching updates
+ * are collected first and paired with the trip at the end.
  */
 function readTripUpdate(reader, stopIds) {
   let trip;
+  let properties = {};
   const updates = [];
+  let lastStopId;
+  let atLastStop = 0;
+  let nextScheduled;
   forEachField(reader, (field, wire) => {
     if (field === 1 && wire === WIRE.LENGTH_DELIMITED) {
       trip = readTripDescriptor(reader.readMessage());
       return true;
     }
+    if (field === 6 && wire === WIRE.LENGTH_DELIMITED) {
+      properties = readTripProperties(reader.readMessage());
+      return true;
+    }
     if (field === 2 && wire === WIRE.LENGTH_DELIMITED) {
       const message = reader.readMessage();
       const stopId = peekStopId(message);
+      if (stopId !== lastStopId) {
+        lastStopId = stopId;
+        atLastStop = updates.length;
+      }
+      if (nextScheduled === undefined) nextScheduled = scheduledTimeOf(message);
       if (stopId !== undefined && stopIds.has(stopId)) {
         updates.push(readStopTimeUpdate(message));
       }
@@ -322,7 +373,26 @@ function readTripUpdate(reader, stopIds) {
     }
     return false;
   });
-  return { trip: trip ?? { scheduleRelationship: TRIP_SCHEDULE_RELATIONSHIP.SCHEDULED }, updates };
+  return {
+    trip: trip ?? { scheduleRelationship: TRIP_SCHEDULE_RELATIONSHIP.SCHEDULED },
+    properties,
+    updates: updates.map((update, index) => ({ ...update, lastListed: index >= atLastStop })),
+    nextScheduled,
+  };
+}
+
+/**
+ * The timetable time of an event of the feed: its time less its delay. Without a
+ * delay, its time is the closest thing the feed says of it.
+ */
+export function scheduledTime(event) {
+  return event?.time ? event.time - (event.delay ?? 0) : undefined;
+}
+
+/** The timetable time of a StopTimeUpdate, its cursor left where it was. */
+function scheduledTimeOf(message) {
+  const update = readStopTimeUpdate(new Reader(message.buffer, message.pos, message.end));
+  return scheduledTime(update.departure) ?? scheduledTime(update.arrival);
 }
 
 /** FeedEntity -> its trip update, when it carries one that matters. */
@@ -352,18 +422,27 @@ function readEntity(reader, stopIds) {
  *   timestamp: number | undefined,
  *   stopTimes: {
  *     stopId: string, routeId: string | undefined, tripId: string | undefined,
+ *     headsign: string | undefined,
  *     directionId: number | undefined, tripScheduleRelationship: number,
  *     scheduleRelationship: number, stopSequence: number | undefined,
  *     arrival: { time?: number, delay?: number } | undefined,
  *     departure: { time?: number, delay?: number } | undefined,
+ *     startDate: string | undefined, startTime: string | undefined, lastListed: boolean,
  *   }[],
- * }} the feed timestamp (POSIX seconds) and the matching stop times
+ *   runs: { tripId: string, startDate: string | undefined, cancelled: boolean,
+ *     nextScheduled: number | undefined }[],
+ * }} the feed timestamp (POSIX seconds), the matching stop times, and every
+ *   trip the feed names, calling at a watched stop or not
  */
 export function decodeTripUpdates(buffer, watchedStopIds) {
   const stopIds = new Set(watchedStopIds);
   const reader = new Reader(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
   let timestamp;
   const stopTimes = [];
+  // Every trip, watched stop or not: the twin update of a cancelled one (same
+  // trip, no relationship) must not show it, nor must the timetable; and a trip
+  // past a watched stop is told from one the feed does not know.
+  const runs = [];
 
   forEachField(reader, (field, wire) => {
     if (field === 1 && wire === WIRE.LENGTH_DELIMITED) {
@@ -381,11 +460,33 @@ export function decodeTripUpdates(buffer, watchedStopIds) {
       // An empty watch list still walks the entities, for the header and the
       // well-formedness check: the connection test relies on it.
       const tripUpdate = readEntity(reader.readMessage(), stopIds);
+      // An empty string is no trip (Halifax's twin updates).
+      const tripId =
+        tripUpdate?.trip.tripId ||
+        tripUpdate?.trip.affectedTripId ||
+        tripUpdate?.properties.tripId ||
+        undefined;
+      const startDate = tripUpdate?.trip.startDate || undefined;
+      if (tripId) {
+        const relationship = tripUpdate.trip.scheduleRelationship;
+        runs.push({
+          tripId,
+          startDate,
+          cancelled:
+            relationship === TRIP_SCHEDULE_RELATIONSHIP.CANCELED ||
+            relationship === TRIP_SCHEDULE_RELATIONSHIP.DELETED,
+          nextScheduled: tripUpdate.nextScheduled,
+        });
+      }
       for (const update of tripUpdate?.updates ?? []) {
         stopTimes.push({
           stopId: update.stopId,
-          routeId: tripUpdate.trip.routeId,
-          tripId: tripUpdate.trip.tripId ?? tripUpdate.trip.affectedTripId,
+          routeId: tripUpdate.trip.routeId || undefined,
+          tripId,
+          startDate,
+          startTime: tripUpdate.trip.startTime || undefined,
+          lastListed: update.lastListed,
+          headsign: tripUpdate.properties.headsign || undefined,
           directionId: tripUpdate.trip.directionId,
           tripScheduleRelationship: tripUpdate.trip.scheduleRelationship,
           scheduleRelationship: update.scheduleRelationship,
@@ -399,7 +500,7 @@ export function decodeTripUpdates(buffer, watchedStopIds) {
     return false;
   });
 
-  return { timestamp, stopTimes };
+  return { timestamp, stopTimes, runs };
 }
 
 // --- Service alerts ------------------------------------------------------------
@@ -543,4 +644,107 @@ export function decodeAlerts(buffer) {
     return false;
   });
   return { timestamp, alerts };
+}
+
+/** The most alerts read out of a JSON alerts feed: a whole network has a few dozen. */
+export const MAX_JSON_ALERTS = 2_000;
+
+/** A field of a JSON feed: snake_case as the reference JSON export writes it, or camelCase. */
+const pick = (object, snake, camel) => {
+  if (!object || typeof object !== 'object') return undefined;
+  if (Object.hasOwn(object, snake)) return object[snake];
+  return Object.hasOwn(object, camel) ? object[camel] : undefined;
+};
+
+/** A non-negative integer of a JSON feed, else undefined (never a string read as a number). */
+const jsonInteger = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : undefined);
+
+/** A non-empty string of a JSON feed, else undefined. */
+const jsonString = (value) => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/**
+ * An id of a JSON feed: a string, or a safe integer read as its decimal text
+ * (a route written 91 and not "91" is still the route 91, never ignored).
+ */
+const jsonId = (value) => {
+  if (Number.isSafeInteger(value) && value >= 0) return String(value);
+  return jsonString(value);
+};
+
+/** A TranslatedString of a JSON feed: `{ translation: [{ text, language }] }`. */
+function jsonTranslated(value) {
+  const list = pick(value, 'translation', 'translation');
+  if (!Array.isArray(list)) return [];
+  return list
+    .slice(0, 16)
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry) => ({
+      text: typeof entry.text === 'string' ? entry.text : '',
+      language: jsonString(entry.language),
+    }));
+}
+
+/** One alert of a JSON feed, in the shape `decodeAlerts` gives. */
+function jsonAlert(value) {
+  const list = (snake, camel) => {
+    const found = pick(value, snake, camel);
+    return Array.isArray(found) ? found.slice(0, 256) : [];
+  };
+  return {
+    activePeriods: list('active_period', 'activePeriod')
+      .filter((period) => period && typeof period === 'object')
+      .map((period) => ({ start: jsonInteger(period.start), end: jsonInteger(period.end) })),
+    informedEntities: list('informed_entity', 'informedEntity')
+      .filter((entity) => entity && typeof entity === 'object')
+      .map((entity) => ({
+        agencyId: jsonId(pick(entity, 'agency_id', 'agencyId')),
+        routeId: jsonId(pick(entity, 'route_id', 'routeId')),
+        stopId: jsonId(pick(entity, 'stop_id', 'stopId')),
+      })),
+    cause: jsonInteger(pick(value, 'cause', 'cause')),
+    effect: jsonInteger(pick(value, 'effect', 'effect')),
+    severity: jsonInteger(pick(value, 'severity_level', 'severityLevel')),
+    headerText: jsonTranslated(pick(value, 'header_text', 'headerText')),
+    descriptionText: jsonTranslated(pick(value, 'description_text', 'descriptionText')),
+  };
+}
+
+/**
+ * Decode a service alerts feed served as JSON (the GTFS-Realtime message in
+ * its JSON form: `{ header: { timestamp }, entity: [{ id, is_deleted, alert }] }`),
+ * into the shape of `decodeAlerts`. A body that is not such a JSON object is
+ * refused; an empty body too (never read as "no alert").
+ *
+ * @param {Uint8Array | string} body
+ * @returns {{ timestamp: number | undefined, alerts: object[] }}
+ */
+export function decodeAlertsJson(body) {
+  const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+  if (text.trim() === '') throw new GtfsRealtimeDecodeError('empty alerts feed');
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new GtfsRealtimeDecodeError('alerts feed is not JSON');
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    throw new GtfsRealtimeDecodeError('alerts feed is not a GTFS-Realtime JSON object');
+  }
+  const header = pick(json, 'header', 'header');
+  const entities = pick(json, 'entity', 'entity') ?? [];
+  if (!Array.isArray(entities)) {
+    throw new GtfsRealtimeDecodeError('alerts feed without an entity list');
+  }
+  if (entities.length > MAX_JSON_ALERTS) {
+    throw new GtfsRealtimeDecodeError(`alerts feed with ${entities.length} entities`);
+  }
+  const alerts = [];
+  for (const entity of entities) {
+    if (!entity || typeof entity !== 'object') continue;
+    if (pick(entity, 'is_deleted', 'isDeleted') === true) continue;
+    const alert = pick(entity, 'alert', 'alert');
+    if (!alert || typeof alert !== 'object') continue;
+    alerts.push({ id: jsonString(entity.id), ...jsonAlert(alert) });
+  }
+  return { timestamp: jsonInteger(pick(header, 'timestamp', 'timestamp')), alerts };
 }

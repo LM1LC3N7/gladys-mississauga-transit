@@ -66,6 +66,38 @@ google_transit.zip`): no form, no copy needed.
 - **No `keywords`** in the manifest; `countries: ["CA"]` with
   `gladys_version: ">=5.3.0"`.
 
+- **The timetable completes the feed** (2026-12-30, pilot for the sisters):
+  `src/api/board.js`. Taken from gladys-st-louis-transit, but for three things the
+  MiWay feed does not say: the planned time comes from the timetable, by trip_id
+  (`delay` is never set); the last stop a trip lists is its terminus only when the
+  timetable has no departure of that trip there; a renamed trip is paired by the time
+  it starts, so its scene starts once.
+- **Two triggers for one event**, not a new field on the first one: Gladys only
+  compares the fields a scene holds, so a scene made before `tracking` would have
+  matched both kinds of event, run twice per bus, and for scheduled ones
+  (CLAUDE.md, "The scenes").
+- **"Read the next departures" may now give a scheduled departure**, in the scenes made
+  before too: it is the next bus. Those that want a tracked one test the output
+  "Tracked live (yes/no)". The same for scenes on the minutes of a stop device.
+- **Direction not compared** when pairing: five of the seven networks read on
+  2026-12-30 number it their own way in the feed.
+
+## Known limits
+
+- A restart loses what the scenes were sent and which bus has gone by: a mark may fire
+  again, and a bus gone early may come back as "~" until its scheduled time.
+- A day without any service at all (none at MiWay) would read "unknown", not "no
+  departure": it cannot be told from a timetable not renewed.
+- A bus over 30 minutes late when the integration starts has no planned time (the first
+  read of the timetable starts 30 minutes back).
+- A loop of less than 20 minutes back at its first stop: its arrival is taken for its
+  departure when the feed does not list the first one any more.
+- A route filter at a stop with more than 400 departures in the next 999 minutes: a
+  first departure after them reads "no departure". The busiest MiWay stop has 480 a
+  day (400 departures are 20 hours).
+- A trip neither named, nor dated by its start, nor by a delay is paired with the
+  nearest scheduled one of its route within 10 minutes. It never happens at MiWay.
+
 ## Open questions for Louis
 
 - The terms forbid the City's trade-marks "without the City's prior written
@@ -76,17 +108,22 @@ google_transit.zip`): no form, no copy needed.
 
 ## Next
 
-- Mutants: the 25 of `scripts/mutants.json` killed on 2026-12-09 (five added
+- Not done on 2026-12-30, out of the scope: the name of the house in the logs of
+  `src/devices/suggestions.js`, `Object.hasOwn` in `routeLabel` (`src/api/stops.js`).
+  Nor the names of the stops in the log "Publishing N device(s)" (`src/app.js`).
+  gladys-st-louis-transit has all three.
+- Mutants: the 25 first ones of `scripts/mutants.json` killed on 2026-12-09 (five added
   here: code padding, canonical id, headsign hook, two on alert titles; a
   sixth, on the length check of the padding, was equivalent and dropped:
   `padStart` never shortens). Run them again after a change of a guard.
+  The 245 of 2026-12-30 (those of gladys-st-louis-transit for the shared files, and
+  those of the board, the timetable and the scenes) were all killed that day.
 - Check a route-wide MiWay alert with effect NO_SERVICE / REDUCED_SERVICE
   when one comes (only stop-level and OTHER_EFFECT alerts were live on
   2026-12-09).
 - Port `stopCodeDigits` and `tidyHeadsign` to the sisters if useful.
-- Review r2 minors of the neighbour still open here too: scene doc note that
-  999 also means outage, live next-retry delay, bilingual error for a cut
-  body, frozen TripUpdates header (> 10 min) treated as stale.
+- Review r2 minors of the neighbour still open here too: live next-retry delay,
+  bilingual error for a cut body.
 
 ## Review r1 (lot 30)
 

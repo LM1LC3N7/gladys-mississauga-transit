@@ -14,8 +14,8 @@ routes (101, 103, 107, 108, 109, 110, 126, 135).
 Unofficial: not affiliated with nor endorsed by MiWay or the City of
 Mississauga. Data: the MiWay static GTFS (shipped as a stop table in
 `gtfs/`), the MiWay GTFS-Realtime TripUpdates and service alerts (keyless),
-under the City of Mississauga Terms of Use, and Transitous (directions, stop
-descriptions). **No key anywhere. No MiWay or City logo** (the terms forbid
+under the City of Mississauga Terms of Use, and Transitous (timetable,
+directions, stop descriptions). **No key anywhere. No MiWay or City logo** (the terms forbid
 them without written consent; see TODO.md "Decisions").
 
 **Inactive shared code.** MiWay has no docked bike share (`NETWORK.bike` is
@@ -69,10 +69,11 @@ src/configLoader.js           getConfig() on `connected`, tried again until it a
 src/api/http.js               fetch with timeout, User-Agent, pause per source (/data), bounded bodies
 src/api/stops.js              the stop table (gtfs/): code → stop_ids, search, nearby, route labels
 src/api/gtfsRealtime.js       minimal GTFS-Realtime decoder (watched stops only; alerts)
-src/api/realtime.js           operator feeds (key or open): departures, feed caches, errors
+src/api/board.js              the board of a stop: the feed completed with the timetable
+src/api/realtime.js           operator feeds (key or open): reads, caches, dead feeds, errors
 src/api/lines.js              line status from the service alerts (GTFS-RT or translated JSON)
 src/api/bikes.js              bike share GBFS client, per-cycle cache, station search
-src/api/transitous.js         Transitous: departures of a stop code, descriptions
+src/api/transitous.js         Transitous: timetable of a stop code (30 min cache), descriptions
 src/status.js                 the connection status line: what the user must do next
 src/devices/index.js          device registry (typed + suggested + created) + manifest actions
 src/devices/suggestions.js    the stops and bike stations closest to the house
@@ -116,6 +117,10 @@ cards.
   (Last-Modified 11:21:22 then 11:21:37 on 2026-12-09). Same stop_ids,
   trip_ids and route_ids as the static GTFS (2026-12-09: 22,468 of 22,468
   stop time updates matched). VehiclePositions exists, unused.
+  Measured on 2026-12-30: a trip comes 10 to 15 minutes before it starts and
+  leaves at its end, early at times; `start_date` and `start_time` on every trip,
+  `delay` never; the stops behind the vehicle stay listed; the last stop listed is
+  the terminus on 391 trips of 392.
 - **Line status**: `www.miapp.ca/gtfs_rt/Alerts/Alerts.pb`, standard GTFS-RT
   (53 alerts on 2026-12-09): most name a route AND a stop (effect 9,
   STOP_MOVED) and leave the route status alone; route-wide ones (effect 7,
@@ -129,14 +134,45 @@ cards.
   cross-checked against `gtfs-realtime-bindings` 2.2.0. Re-run such a check
   if you touch the wire-format code.
 - **Transitous**: ids are `ca-on-MiWay_<stop_id>` (`ca-on-MiWay_0477`),
-  MiWay real time included (`realTime: true`); a stop answers for the stops
-  around it, filtered back to the code's own stop_ids. Usage policy: open-source non-commercial,
+  MiWay real time included (`realTime: true`, left aside: the feed is read
+  first-hand); a stop answers for the stops around it, filtered back to the code's
+  own stop_ids. Its trip ids (`20261230_17:22_ca-on-MiWay_30844168`) hold the day of
+  service, the start of the trip and the trip_id of the feed. It knows no arrival at
+  a terminus; `time` may be in the past; an unknown stop is a 404. Usage policy: open-source non-commercial,
   User-Agent with a contact, stay light — keep the caches.
 - **Politeness** (`src/api/http.js`): every request names the integration;
   a 429, a 5xx or no answer pauses that source (origin + path) for 1 minute
   doubling to 6 hours, never shorter than `Retry-After` (capped at 6 h);
   pauses run on the monotonic clock and are saved in `/data/pauses.json`
-  dated on the wall clock; bodies are read up to 8 MB (errors 64 KB).
+  dated on the wall clock; bodies are read up to 8 MB (errors 64 KB). Requests
+  that fail together count once.
+
+## The board of a stop (`src/api/board.js`)
+
+The feed alone said "no departure" at one stop in ten where a bus was due within the
+hour (2026-12-30). What holds the two sources together:
+
+- **One bus, one departure.** `pairCalls` pairs each call of the feed with a call of
+  the timetable: trip_id and day of service, then, for a trip_id the timetable does not
+  have, the start time of the trip, the planned minute (when the feed gives `delay`), the
+  nearest one of the route within 10 minutes. `run` is the timetable's name of the bus,
+  whichever source shows it: the scenes follow it.
+- **A scheduled departure is hidden** when its run is cancelled, followed past the
+  stop, or was given here a time that is now over (`lastSeen`).
+- **The last stop a trip lists is its terminus**, unless the timetable has the trip
+  leave from there.
+- **What is unknown is said** (`incomplete`, or an error with a `userMessage`), never
+  "no departure": timetable down, run out, not covering today
+  (`NETWORK.timetableLandmark` tells it from a quiet stop), route without a number.
+
+## The scenes "departure approaching"
+
+Gladys compares an event only with the fields **stored in the scene**
+(`server/lib/scene/scene.triggers.js`): a field added to a trigger later matches every
+value in the scenes made before, `required` or not. So `departure_approaching` never
+gets a new field that splits its events: it stays "tracked live", and the choice is on
+`departure_approaching_tracking`. `test/approaching.test.js` checks both against the
+rule of the core.
 
 ## Conventions
 

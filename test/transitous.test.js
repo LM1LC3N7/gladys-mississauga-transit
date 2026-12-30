@@ -6,18 +6,28 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearTransitousCache,
+  DESCRIPTION_MAX_MS,
   describeStop,
   formatRoutes,
+  furtherTimetableOf,
   gtfsId,
   knownStop,
-  scheduledDepartures,
-  stopTimes,
+  MAX_FURTHER_READS,
+  runOf,
   tidyHeadsign,
+  TIMETABLE_COUNT,
+  TIMETABLE_MAX_MS,
+  TIMETABLE_REFRESH_MS,
+  TIMETABLE_RETRY_MS,
+  timetableCovers,
+  timetableOf,
   TransitousError,
 } from '../src/api/transitous.js';
-import { distanceMeters } from '../src/api/stops.js';
+import { NETWORK } from '../src/network.js';
+import { distanceMeters, stopByCode } from '../src/api/stops.js';
 import { stopTimesPayload } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
+import { clearPauses } from '../src/api/http.js';
 
 const HOME = { lat: 43.593809, lon: -79.646228 };
 const NOW = Date.UTC(2026, 9, 11, 16, 0, 0);
@@ -31,57 +41,344 @@ test('Transitous ids give back the GTFS ids', () => {
   assert.equal(gtfsId(undefined), '');
 });
 
-test('a stop code is asked by its GTFS id, with a User-Agent', async () => {
-  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 3 }]) });
-  await stopTimes('1402');
-  assert.match(calls[0].url, /stopId=ca-on-MiWay_1402&n=10/);
-  assert.match(calls[0].headers['User-Agent'], /^gladys-mississauga-transit\/.*github\.com/);
-  // A platform is asked for itself.
-  await stopTimes('1406');
-  assert.match(calls[1].url, /stopId=ca-on-MiWay_1406&n=10/);
-  await assert.rejects(stopTimes('00000'), TransitousError);
+test('the run behind a trip id: its day of service and the time it starts', () => {
+  assert.deepEqual(runOf('20261230_24:22_ca-on-MiWay_3429033'), {
+    tripId: '3429033',
+    date: '20261230',
+    startTime: '24:22',
+  });
+  assert.deepEqual(runOf('ca-on-MiWay_3429033'), {
+    tripId: '3429033',
+    date: undefined,
+    startTime: undefined,
+  });
+  assert.equal(runOf(undefined).tripId, '');
 });
 
-test('the departures: route labels from the table, other bays and termini dropped', async () => {
+/** The timetable of a stop, `minutes` after NOW on both clocks. */
+const at = (minutes) => ({ now: NOW + minutes * 60_000, mono: 1_000_000 + minutes * 60_000 });
+const MINUTE = 60_000;
+const down = { status: 503, body: 'down' };
+/** One departure a minute, a full answer from `from` (minutes after NOW). */
+const everyMinute = (from) =>
+  stopTimesPayload(
+    NOW,
+    Array.from({ length: TIMETABLE_COUNT }, (_, index) => ({
+      minutes: from + index,
+      tripId: `T${from + index}`,
+    })),
+  );
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('a stop code is asked by its GTFS id, from half an hour ago, with a User-Agent', async () => {
+  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 3 }]) });
+  await timetableOf('1402', at(0));
+  const asked = new URL(calls[0].url).searchParams;
+  assert.deepEqual(Object.fromEntries(asked), {
+    stopId: 'ca-on-MiWay_1402',
+    n: String(TIMETABLE_COUNT),
+    radius: '5',
+    exactRadius: 'true',
+    time: new Date(NOW - 30 * MINUTE).toISOString(),
+  });
+  assert.match(calls[0].headers['User-Agent'], /^gladys-mississauga-transit\/.*github\.com/);
+  // A platform is asked for itself.
+  await timetableOf('1406', at(0));
+  assert.match(calls[1].url, /stopId=ca-on-MiWay_1406&/);
+  await assert.rejects(timetableOf('00000', at(0)), TransitousError);
+});
+
+test('the departures: route labels from the table, other bays dropped, what is no departure marked', async () => {
   stubFetch({
     '/v5/stoptimes': stopTimesPayload(NOW, [
-      { minutes: 3 },
-      {
-        minutes: 7,
-        routeId: '2',
-        shortName: '2',
-        headsign: 'Downtown | Macewan',
-        delayMinutes: 2,
-      },
+      { minutes: 3, startTime: '11:40' },
+      // The real time of Transitous is left aside: its feed is ours, read later.
+      { minutes: 7, routeId: '2', shortName: '2', headsign: 'Downtown | Macewan', delayMinutes: 2 },
       // Transitous may answer for a group of stops: the other side of the
       // street is another sign.
       { minutes: 8, stopId: '5833' },
       { minutes: 9, cancelled: true },
       { minutes: 10, pickupType: 'NOT_ALLOWED' },
       // A route the table does not know: the short name, without its zeros.
-      {
-        minutes: 11,
-        routeId: 'new',
-        shortName: '0R5',
-        headsign: 'Mount Royal U',
-        realTime: true,
-      },
+      { minutes: 11, routeId: 'new', shortName: '0R5', headsign: 'Mount Royal U' },
     ]),
   });
-  const departures = await stopTimes('1402');
+  const { departures, failing, until } = await timetableOf('1402', at(0));
+  assert.deepEqual([failing, until], [false, Infinity]);
+  assert.deepEqual(departures[0], {
+    tripId: 'T0',
+    date: '20261011',
+    startTime: '11:40',
+    route: '17',
+    headsign: 'Downtown',
+    scheduled: NOW / 1000 + 180,
+    cancelled: false,
+    boarding: true,
+  });
   assert.deepEqual(
-    departures.map(({ route, headsign, delaySeconds, realtime }) => [
-      route,
-      headsign,
-      delaySeconds,
-      realtime,
-    ]),
+    departures.map(({ tripId, route, scheduled, cancelled, boarding }) =>
+      [tripId, route, scheduled - NOW / 1000, cancelled, boarding].join(' '),
+    ),
     [
-      ['17', 'Downtown', 0, false],
-      ['2', 'Downtown | Macewan', 120, false],
-      ['R5', 'Mount Royal U', 0, true],
+      'T0 17 180 false true',
+      'T1 2 420 false true',
+      'T3 17 540 true true',
+      'T4 17 600 false false',
+      'T5 R5 660 false true',
     ],
   );
+});
+
+test('a timetable is read every half hour, the asker never waiting for the refresh', async () => {
+  let from = 0;
+  const calls = stubFetch({ '/v5/stoptimes': () => everyMinute(from) });
+  await timetableOf('1402', at(0));
+  await timetableOf('1402', at(29.9));
+  assert.equal(calls.length, 1);
+  from = 30;
+  // The one in hand is given at once; the next asker has the new one.
+  const during = await timetableOf('1402', at(30));
+  assert.equal(calls.length, 2);
+  assert.equal(during.departures.at(-1).tripId, 'T99');
+  // From now on: what was read before says what is late.
+  assert.equal(new URL(calls[1].url).searchParams.has('time'), false);
+  await settled();
+  const { departures, until } = await timetableOf('1402', at(31));
+  assert.equal(calls.length, 2);
+  assert.deepEqual([departures[0].tripId, departures.at(-1).tripId], ['T0', 'T129']);
+  assert.equal(departures.length, 130, 'each departure once');
+  assert.equal(until, NOW / 1000 + 129 * 60);
+  // Past departures are dropped after three hours.
+  from = 200;
+  await timetableOf('1402', at(200));
+  await settled();
+  const later = await timetableOf('1402', at(201));
+  assert.equal(later.departures[0].tripId, 'T20');
+});
+
+test('one read for the askers of the same moment', async () => {
+  const calls = stubFetch({ '/v5/stoptimes': everyMinute(0) });
+  const both = await Promise.all([timetableOf('1402', at(0)), timetableOf('1402', at(0))]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(both[0].departures, both[1].departures);
+});
+
+test('a timetable not renewed stays in use, then is dropped after 6 hours', async () => {
+  let answer = stopTimesPayload(NOW, [{ minutes: 3 }, { minutes: 700 }]);
+  const calls = stubFetch({ '/v5/stoptimes': () => answer });
+  await timetableOf('1402', at(0));
+  answer = down;
+  await timetableOf('1402', at(30));
+  await settled();
+  const kept = await timetableOf('1402', at(31));
+  assert.deepEqual([kept.failing, kept.departures.length], [true, 2]);
+  assert.equal(calls.length, 2, 'not asked again at once');
+  const limit = TIMETABLE_MAX_MS / MINUTE;
+  await timetableOf('1402', at(limit - 0.1));
+  await settled();
+  await assert.rejects(timetableOf('1402', at(limit)), TransitousError);
+});
+
+test('a failed timetable is asked again after 5 minutes, an unknown stop after half an hour', async () => {
+  const retry = TIMETABLE_RETRY_MS / MINUTE;
+  const refresh = TIMETABLE_REFRESH_MS / MINUTE;
+  for (const [status, wait] of [
+    [500, retry],
+    [404, refresh],
+  ]) {
+    clearTransitousCache();
+    const calls = stubFetch({ '/v5/stoptimes': { status, body: '' } });
+    await assert.rejects(timetableOf('1402', at(0)), (err) => err.status === status);
+    await assert.rejects(timetableOf('1402', at(wait - 0.1)), TransitousError);
+    assert.equal(calls.length, 1, `${status}`);
+    clearPauses();
+    await assert.rejects(timetableOf('1402', at(wait)), TransitousError);
+    assert.equal(calls.length, 2, `${status}`);
+  }
+});
+
+test('a timetable about to run out is read again early; run out, it is unknown', async () => {
+  // A full answer that covers 99 minutes.
+  const calls = stubFetch({ '/v5/stoptimes': everyMinute(0) });
+  await timetableOf('1402', at(0));
+  await timetableOf('1402', at(30));
+  await settled();
+  // Transitous still answers the same: 69 minutes left, 64, then under 30.
+  await timetableOf('1402', at(59.9));
+  assert.equal(calls.length, 2);
+  await timetableOf('1402', at(60));
+  await settled();
+  assert.equal(calls.length, 3);
+  await timetableOf('1402', at(69));
+  assert.equal(calls.length, 3);
+  await timetableOf('1402', at(69.1));
+  await settled();
+  assert.equal(calls.length, 4);
+  await timetableOf('1402', at(74));
+  assert.equal(calls.length, 4, 'not faster than every 5 minutes');
+  await settled();
+  assert.equal((await timetableOf('1402', at(99))).departures.at(-1).tripId, 'T99');
+  await settled();
+  await assert.rejects(timetableOf('1402', at(99.1)), /run out/);
+});
+
+test('an answer that is no list of departures is a failure, not an empty timetable', async () => {
+  for (const body of ['<html></html>', '{}', '{"stopTimes":null}', 'null']) {
+    clearTransitousCache();
+    stubFetch({ '/v5/stoptimes': { status: 200, body } });
+    await assert.rejects(timetableOf('1402', at(0)), TransitousError, body);
+  }
+  // An entry without a time is left out, the others stay.
+  clearTransitousCache();
+  const payload = stopTimesPayload(NOW, [{ minutes: 3 }, { minutes: 5 }]);
+  payload.stopTimes[0].place = { stopId: 'ca-on-MiWay_1402' };
+  stubFetch({ '/v5/stoptimes': payload });
+  assert.equal((await timetableOf('1402', at(0))).departures.length, 1);
+});
+
+test('the reads further ahead: one after the other, a few per refresh', async () => {
+  const calls = stubFetch({
+    '/v5/stoptimes': (url) => {
+      const time = new URL(url).searchParams.get('time');
+      return everyMinute(time ? (Date.parse(time) - NOW) / MINUTE : 40);
+    },
+  });
+  const from = () => new URL(calls.at(-1).url).searchParams.get('time');
+  const first = await furtherTimetableOf('1402', at(0));
+  assert.equal(first.departures.at(-1).tripId, 'T69', 'the first read when there was none');
+  for (let read = 1; read <= MAX_FURTHER_READS; read += 1) {
+    const { departures, until } = await furtherTimetableOf('1402', at(0));
+    assert.equal(calls.length, 1 + read);
+    assert.equal(until, NOW / 1000 + (69 + 99 * read) * 60);
+    assert.equal(departures[0].tripId, 'T-30');
+    assert.equal(departures.length, 100 + 99 * read);
+  }
+  assert.equal(from(), new Date(NOW + (69 + 99 * 2) * MINUTE).toISOString());
+  await furtherTimetableOf('1402', at(0));
+  assert.equal(calls.length, 1 + MAX_FURTHER_READS);
+  // The next refresh starts from now again, and allows them again.
+  await timetableOf('1402', at(40));
+  await settled();
+  const again = await timetableOf('1402', at(40));
+  assert.equal(again.until, NOW / 1000 + 139 * 60);
+  await furtherTimetableOf('1402', at(40));
+  assert.equal(calls.length, 1 + MAX_FURTHER_READS + 2);
+
+  // Read to its end, or failing: nothing further to ask.
+  for (const answer of [stopTimesPayload(NOW, [{ minutes: 3 }]), everyMinute(0)]) {
+    clearTransitousCache();
+    let current = answer;
+    const more = stubFetch({ '/v5/stoptimes': () => current });
+    await timetableOf('1402', at(0));
+    // A failure that pauses nothing: it is the timetable that is not asked again.
+    current = { status: 400, body: '' };
+    await furtherTimetableOf('1402', at(1));
+    const { failing } = await furtherTimetableOf('1402', at(1));
+    const full = answer.stopTimes.length === TIMETABLE_COUNT;
+    assert.deepEqual([more.length, failing], full ? [2, true] : [1, false]);
+  }
+});
+
+test('one read at a time: the reads further ahead are shared, a refresh waits for them', async () => {
+  const calls = stubFetch({
+    '/v5/stoptimes': (url) => {
+      const time = new URL(url).searchParams.get('time');
+      return everyMinute(time ? (Date.parse(time) - NOW) / MINUTE : 40);
+    },
+  });
+  await timetableOf('1402', at(0));
+  const answer = globalThis.fetch;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async (...args) => {
+    const response = await answer(...args);
+    await held;
+    return response;
+  };
+  const both = [furtherTimetableOf('1402', at(29)), furtherTimetableOf('1402', at(29))];
+  await settled();
+  assert.equal(calls.length, 2);
+  // Half an hour since the last read: the refresh is due, but not on top of this one.
+  await timetableOf('1402', at(31));
+  await settled();
+  assert.equal(calls.length, 2);
+  release();
+  const [one, other] = await Promise.all(both);
+  assert.equal(one.until, NOW / 1000 + (69 + 99) * 60);
+  assert.deepEqual(one, other);
+  assert.equal(calls.length, 2);
+  await timetableOf('1402', at(32));
+  await settled();
+  assert.equal(calls.length, 3);
+});
+
+test('a station whose platforms have the departures is asked with the stops around', async (t) => {
+  // No such station at MiWay: one made of two platforms, for its sisters.
+  const stop = stopByCode('1402');
+  const { ids } = stop;
+  t.after(() => {
+    stop.ids = ids;
+  });
+  let own = [];
+  const calls = stubFetch({
+    '&radius=5&exactRadius=true': () => stopTimesPayload(NOW, own),
+    '/v5/stoptimes': stopTimesPayload(NOW, [
+      { minutes: 4, stopId: '1403' },
+      { minutes: 5, stopId: '9999' },
+    ]),
+  });
+  assert.deepEqual((await timetableOf('1402', at(0))).departures, []);
+  assert.equal(calls.length, 1, 'a plain stop without departures has none');
+  clearTransitousCache();
+  stop.ids = ['1402', '1403'];
+  const { departures } = await timetableOf('1402', at(0));
+  assert.deepEqual(
+    departures.map(({ tripId }) => tripId),
+    ['T0'],
+  );
+  assert.equal(calls.length, 3);
+  // With departures of its own, it is asked once.
+  clearTransitousCache();
+  own = [{ minutes: 3 }];
+  await timetableOf('1402', at(0));
+  assert.equal(calls.length, 4);
+});
+
+test('the timetable covers today when any stop has departures ahead', async () => {
+  const until = NOW / 1000 + 999 * 60;
+  const empty = stopTimesPayload(NOW, []);
+  let landmark = stopTimesPayload(NOW, [{ minutes: 30, stopId: NETWORK.timetableLandmark }]);
+  const calls = stubFetch({
+    [`_${NETWORK.timetableLandmark}&`]: () => landmark,
+    '/v5/stoptimes': empty,
+  });
+  await timetableOf('0001', at(0));
+  assert.equal(await timetableCovers(until, at(0)), true);
+  assert.equal(calls.length, 2, 'the landmark was asked');
+  // Its departure is past, and the next one too far.
+  assert.equal(await timetableCovers(until, at(29)), true);
+  clearTransitousCache();
+  landmark = stopTimesPayload(NOW, [
+    { minutes: -5, stopId: NETWORK.timetableLandmark },
+    { minutes: 1000, stopId: NETWORK.timetableLandmark },
+  ]);
+  assert.equal(await timetableCovers(until, at(0)), false);
+  // Not known is not covered.
+  clearTransitousCache();
+  landmark = down;
+  assert.equal(await timetableCovers(until, at(0)), false);
+  // Another stop already read is enough.
+  clearTransitousCache();
+  calls.length = 0;
+  restoreFetch();
+  const other = stubFetch({
+    '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 5, stopId: '0002' }]),
+  });
+  await timetableOf('0002', at(0));
+  assert.equal(await timetableCovers(until, at(0)), true);
+  assert.equal(other.length, 1);
 });
 
 test('headsigns lose the route they repeat', () => {
@@ -104,43 +401,23 @@ test('headsigns lose the route they repeat', () => {
   assert.equal(tidyHeadsign('North Service Rd', '4'), 'North Service Rd');
 });
 
-test('scheduled departures have the shape of the real-time board', async () => {
-  stubFetch({
-    '/v5/stoptimes': stopTimesPayload(NOW, [
-      { minutes: -5 },
-      { minutes: 4, routeId: '2', shortName: '2', headsign: 'Downtown | Macewan' },
-      { minutes: 2 },
-    ]),
-  });
-  const board = await scheduledDepartures({ id: '1402', routes: [] }, { now: NOW });
-  assert.deepEqual(
-    board.map(({ route, minutes, realtime, headsign }) => [route, minutes, realtime, headsign]),
-    [
-      ['17', 2, false, 'Downtown'],
-      ['2', 4, false, 'Downtown | Macewan'],
-    ],
-  );
-  const filtered = await scheduledDepartures({ id: '1402', routes: ['2'] }, { now: NOW });
-  assert.deepEqual(
-    filtered.map((departure) => departure.route),
-    ['2'],
-  );
-});
-
 test('a stop description is cached for a day, and survives a failed refresh', async () => {
   const calls = stubFetch({
     '/v5/stoptimes': stopTimesPayload(NOW, [
       { minutes: 1, routeId: '2', shortName: '2', headsign: 'Downtown | Macewan' },
       { minutes: 2 },
       { minutes: 3 },
+      // A route nobody boards here.
+      { minutes: 4, routeId: '3', shortName: '3', pickupType: 'NOT_ALLOWED' },
     ]),
   });
-  const description = await describeStop('1402', { mono: 1000 });
+  const description = await describeStop('1402', { mono: 1000, now: NOW });
   assert.equal(formatRoutes(description), '2 → Downtown | Macewan, 17 → Downtown');
   assert.equal(description.name, 'City Centre Transit Terminal Platform D');
   // The trips seen at the stop name the route of a bare real-time prediction.
   assert.deepEqual(description.trips.get('T0'), { route: '2', headsign: 'Downtown | Macewan' });
-  await describeStop('1402', { mono: 1000 + 3_600_000 });
+  // Asked again after a day, not every half hour.
+  await describeStop('1402', { mono: 1000 + DESCRIPTION_MAX_MS - 1 });
   assert.equal(calls.length, 1);
   assert.equal(knownStop('1402'), description);
 

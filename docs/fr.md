@@ -49,7 +49,8 @@ Gladys.
 Le widget **État des lignes Express** s’ajoute de la même façon.
 
 Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
-**~** et sont gris : « ~12 min » veut dire « prévu dans 12 minutes ».
+**~** et sont gris : « ~12 min » veut dire « prévu dans 12 minutes ». Quand il
+manque quelque chose à la liste, la carte le dit sous les passages.
 
 ## D’où viennent les passages
 
@@ -57,9 +58,23 @@ Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
   sans clé), lues une fois par minute pour tous vos arrêts d’un coup. MiWay
   les refait environ toutes les 15 secondes ; l’intégration ne les lit pas
   plus d’une fois toutes les 30 secondes.
-- **Directions et descriptions des arrêts** : Transitous, un service
-  communautaire gratuit, interrogé environ une fois par jour et par arrêt (un
-  redémarrage de l’intégration le réinterroge).
+- **Bus pas encore annoncés** : MiWay n’annonce un bus que 10 à 15 minutes avant
+  son départ du premier arrêt. Les autres viennent des **horaires** de l’arrêt (en
+  gris, avec un **~**). Un bus n’apparaît qu’une fois : dès qu’il est suivi, sa
+  prévision remplace l’heure prévue. Un bus en retard à son premier arrêt quitte
+  la liste 30 secondes après son heure prévue, et revient quand MiWay le suit. Une
+  course annulée, un bus déjà passé en avance et un bus qui finit sa course à
+  votre arrêt ne sont pas affichés.
+- **Les horaires, les directions et les descriptions des arrêts** viennent de
+  Transitous, un service communautaire gratuit. Chacun de vos arrêts l’interroge
+  une fois par demi-heure (48 requêtes par jour) ; un arrêt filtré sur une ligne
+  dans un grand terminus, jusqu’à trois fois de plus, pour trouver une ligne rare.
+  Les arrêts suggérés et ceux que vous cherchez le sont environ une fois par jour.
+  Un redémarrage de l’intégration le réinterroge.
+- **Si les horaires ne répondent pas**, ou ne couvrent pas ce jour, les bus suivis
+  restent affichés, avec « (liste incomplète) » dans le résumé. Si aucun bus suivi
+  n’arrive non plus, l’arrêt dit que les passages sont inconnus, jamais « aucun
+  passage » à tort. Les horaires sont redemandés après 5 minutes.
 - **État des lignes Express** : les alertes de service MiWay, lues toutes les
   2 minutes.
 
@@ -111,10 +126,13 @@ Les lignes portent leur numéro, comme sur les panneaux : `1`, `45A`, `109`.
 
 **Arrêt :**
 
-- **Prochain passage**, **Passage 2**… : les minutes d’attente. 999 veut dire
-  qu’aucun passage n’arrive, ou qu’il n’y a pas de données pour l’instant.
+- **Prochain passage**, **Passage 2**… : les minutes d’attente, pour un bus suivi
+  ou, à défaut, prévu. 999 veut dire aucun passage dans les 16 prochaines heures,
+  ni en direct ni à l’horaire, ou pas de données pour l’instant (le résumé dit
+  lequel des deux).
 - **Ligne du prochain passage**… : la ligne (« 17 », « 109 »).
-- **Prochains passages** : un résumé, ex. `17 3 min · 109 11 min`.
+- **Prochains passages** : un résumé, ex. `17 3 min · 109 ~25 min` (« ~ » : prévu,
+  non suivi).
 
 **Express :** pour chaque ligne Express (101, 103, 107, 108, 109, 110, 126,
 135), un **état** (`Normal`, `Perturbé`, `Avis` ou `Inconnu`) et le
@@ -128,8 +146,28 @@ ou n’a pas pu être lu depuis un moment.
 
 **Déclencheurs :**
 
-- **Passage imminent** : un passage descend sous 1, 2, 3, 5, 10 ou 15
-  minutes. Exemple : « quand la 17 est à 5 minutes, allumer l’entrée ».
+- **Passage imminent** : un bus **suivi en direct** descend sous 1, 2, 3, 5, 10 ou
+  15 minutes. Exemple : « quand la 17 est à 5 minutes, allumer l’entrée ». Vos
+  scènes existantes continuent de fonctionner, sans rien changer.
+- **Passage (en direct ou prévu)** : le même, avec un choix de plus, **Passages
+  pris en compte**. « Suivis en direct seulement », le réglage de départ, est le
+  déclencheur ci-dessus. « Aussi les passages prévus, non suivis » compte aussi les
+  heures marquées **~** : la scène peut alors partir pour un bus qui passera bien
+  plus tard, ou déjà passé en avance.
+- Pour les deux :
+  - Un bus ne lance qu’une fois la scène pour un même nombre de minutes, même si
+    son heure oscille, ou s’il est d’abord prévu puis suivi (redémarrer
+    l’intégration l’oublie). Si Gladys refuse l’événement, il est renvoyé une seule
+    fois, à la lecture suivante, s’il est encore vrai.
+  - Un bus déjà sous ce nombre de minutes quand il arrive dans la liste ne lance
+    pas la scène, ni un bus déjà parti.
+  - Quand MiWay cesse de suivre un bus en approche, son heure prévue compte de
+    nouveau pour « Aussi les passages prévus, non suivis », si le bus en était à
+    2 minutes au plus.
+  - **Ligne** : écrivez-la exactement comme sur le tableau, majuscules comprises
+    (`17`, `45A`). « 45a » ne lance jamais la scène.
+  - La scène reçoit l’arrêt, la ligne, les minutes, **Suivi en direct** (oui/non) et
+    **Suivi ou prévu** (en toutes lettres).
 - **État d’une ligne modifié** : une ligne Express est perturbée, revient à
   la normale ou reçoit un avis. Exemple : « si la 109 est perturbée,
   m’envoyer un message ».
@@ -137,20 +175,27 @@ ou n’a pas pu être lu depuis un moment.
 **Actions :**
 
 - **Lire les prochains passages** : ex. un message chaque matin « Votre 17
-  passe dans {{minutes}} minutes ».
+  passe dans {{minutes}} minutes ({{timing}}) ». Elle donne le premier passage même
+  quand il est seulement prévu : **Suivi en direct** et **Suivi ou prévu** le disent,
+  **Suivant suivi en direct** le dit pour le suivant. L’action échoue, plutôt que de
+  répondre « 0 passage », quand la ligne demandée peut manquer à la liste.
 - **Lire l’état d’une ligne** : renvoie l’état, le message MiWay et `normal`
   (vrai ou faux).
 
 ## Dépannage
 
-| Message ou symptôme                                                | Que faire                                                                                                   |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| « renseignez l’adresse de votre maison »                           | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.       |
-| « Gladys n’a pas partagé la position de votre maison »             | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.                 |
-| Rien dans l’onglet Découverte                                      | Lisez le message de la page de configuration : il dit ce qui manque.                                        |
-| « L’arrêt … n’est pas dans la liste des arrêts MiWay »             | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l’intégration.     |
-| « MiWay a mal répondu ces derniers temps : prochain essai dans … » | Rien à faire : l’intégration réessaie d’elle-même à ce moment-là ; les appareils affichent 999 / `Inconnu`. |
-| Un arrêt reste à 999                                               | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.        |
+| Message ou symptôme                                                          | Que faire                                                                                                                                                       |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « renseignez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.                                                           |
+| « Gladys n’a pas partagé la position de votre maison »                       | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.                                                                     |
+| Rien dans l’onglet Découverte                                                | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                            |
+| « L’arrêt … n’est pas dans la liste des arrêts MiWay »                       | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l’intégration.                                                         |
+| « MiWay a mal répondu ces derniers temps : prochain essai dans … »           | Rien à faire : l’intégration réessaie d’elle-même à ce moment-là ; les appareils affichent 999 / `Inconnu`.                                                     |
+| « (liste incomplète) », « Le service d’horaires (Transitous) ne répond pas » | Rien à faire : les bus suivis restent affichés, et les horaires sont redemandés.                                                                                |
+| « … n’est plus mis à jour depuis … min »                                     | Le flux MiWay s’est arrêté : rien à faire, les appareils reviennent avec lui.                                                                                   |
+| « Le flux de données ouvertes de MiWay a disparu », « … refuse le flux »     | MiWay a déplacé, retiré ou restreint son flux : suivez les mises à jour de cette intégration.                                                                   |
+| Un arrêt reste à 999                                                         | Aucun passage dans les 16 prochaines heures, ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.                                                |
+| La scène « Passage imminent » ne part pas                                    | Le bus n’était pas suivi en direct (**~**) : prenez « Passage (en direct ou prévu) ». Ou la **Ligne** n’est pas écrite comme sur le tableau (`45A`, pas `45a`). |
 
 ## Vie privée, données et licences
 
@@ -165,6 +210,6 @@ ou n’a pas pu être lu depuis un moment.
   Ville. Flux : [MiWay, téléchargements pour développeurs](https://www.mississauga.ca/miway-transit/developer-download/).
 - MiWay et son logo sont des marques de la Ville de Mississauga ; cette
   intégration est non officielle, ni affiliée à elle, ni approuvée par elle.
-- Directions et descriptions des arrêts : [Transitous](https://transitous.org/sources/),
+- Horaires, directions et descriptions des arrêts : [Transitous](https://transitous.org/sources/),
   service communautaire gratuit, à partir des données MiWay.
 - Code de l’intégration : licence Apache 2.0.

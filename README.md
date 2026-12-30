@@ -4,7 +4,8 @@ External integration for [Gladys Assistant](https://gladysassistant.com) that
 brings MiWay, the transit service of the City of Mississauga (Ontario), into
 your smart home:
 
-- **next MiWay bus departures in real time** for every stop;
+- **next MiWay bus departures in real time** for every stop, completed with the
+  timetable for the buses MiWay does not announce yet;
 - **status of the MiWay Express routes** (101, 103, 107, 108, 109, 110, 126,
   135), from the MiWay service alerts.
 
@@ -24,13 +25,13 @@ User documentation: [français](docs/fr.md) · [English](docs/en.md).
 
 ## What you get in Gladys
 
-| Kind                  | Content                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| Devices               | one per stop (minutes to wait, route, summary), one for Express (status + message per route) |
-| Dashboard widgets     | departures board, Express route status                                                       |
-| Scene triggers        | departure approaching (1–15 min), route disrupted / restored / notice                        |
-| Scene actions         | read the next departures of a stop, read the status of an Express route                      |
-| Configuration buttons | find a stop by name                                                                          |
+| Kind                  | Content                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| Devices               | one per stop (minutes to wait, route, summary), one for Express (status + message per route)          |
+| Dashboard widgets     | departures board, Express route status                                                                |
+| Scene triggers        | departure approaching (1–15 min), tracked live or also scheduled, route disrupted / restored / notice |
+| Scene actions         | read the next departures of a stop, read the status of an Express route                               |
+| Configuration buttons | find a stop by name                                                                                   |
 
 Requires Gladys **5.3.0** or later.
 
@@ -45,14 +46,23 @@ Requires Gladys **5.3.0** or later.
 - **Departures**: the MiWay GTFS-Realtime TripUpdates
   (`www.miapp.ca/GTFS_RT/TripUpdate/TripUpdates.pb`, open, no key), read once
   a minute for every watched stop at once (never under 30 s; MiWay rebuilds it
-  about every 15 s). Same stop, trip and route ids as the static GTFS.
+  about every 15 s). Same stop, trip and route ids as the static GTFS. It only
+  holds the trips under way or about to start (10 to 15 minutes before).
+- **The timetable** completes them (`src/api/board.js`), marked "~": one bus is one
+  departure, paired by trip_id. It comes from
+  [Transitous](https://transitous.org/sources/), one request per watched stop every
+  half hour (48 a day; up to four times that for a rare route filtered at a busy
+  terminal). Not answering, or not covering today: the list is said incomplete, and
+  an empty one unknown, never "no departure". 999 means no departure, neither
+  tracked nor scheduled, in the next 999 minutes.
 - **Express route status**: the MiWay GTFS-Realtime service alerts
   (`www.miapp.ca/gtfs_rt/Alerts/Alerts.pb`), every 2 minutes.
-- **Directions and stop descriptions**: [Transitous](https://transitous.org/sources/).
+- **Directions and stop descriptions**: the same timetable, kept for a day.
 - **Politeness**: a User-Agent naming the integration, one read of each feed
   per interval whatever the number of stops, bodies bounded (8 MB), and a
   pause per source after a 429, a 5xx or no answer (1 minute doubling up to
-  6 hours, `Retry-After` kept), saved in `/data/pauses.json`.
+  6 hours, `Retry-After` kept; requests that fail together count once), saved in
+  `/data/pauses.json`.
 
 ## Development
 
@@ -99,9 +109,10 @@ for the architecture and the conventions.
   granted; provided "as is"). Feeds listed on the
   [MiWay developer download](https://www.mississauga.ca/miway-transit/developer-download/)
   page.
-- Directions and stop descriptions: [Transitous](https://transitous.org/sources/)
-  (free community service; the integration sends a User-Agent naming it and
-  caches every description for a day).
+- Timetable, directions and stop descriptions:
+  [Transitous](https://transitous.org/sources/) (free community service; the
+  integration sends a User-Agent naming it, keeps a timetable half an hour and a
+  description a day).
 - Code: Apache License 2.0. Parts of `src/devices/` are adapted from
   [prohand/gladys-transport-commun-lyonnais](https://github.com/prohand/gladys-transport-commun-lyonnais)
   (Apache-2.0), see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

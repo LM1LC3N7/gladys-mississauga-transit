@@ -91,6 +91,12 @@ export const NETWORK = {
   transitousPrefix: 'ca-on-MiWay_',
 
   /**
+   * A stop served every day, all day long: when it has no departure either, the
+   * timetable does not cover today (src/api/transitous.js `timetableCovers`).
+   */
+  timetableLandmark: '1402',
+
+  /**
    * The MiWay real time, open: no key, no account. The GTFS-Realtime
    * TripUpdates cover every route with the stop_ids, trip_ids and route_ids
    * of the static GTFS; the service alerts come from `Alerts.pb`.
