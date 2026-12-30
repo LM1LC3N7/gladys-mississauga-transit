@@ -49,10 +49,9 @@ export const DEAD_FEED_SECONDS = NETWORK.realtime?.deadFeedSeconds ?? STALE_FEED
 // How far ahead of our clock a feed header may be before it is not believed.
 export const FUTURE_TOLERANCE_SECONDS = 5 * 60;
 
-// The floor between two reads of the TripUpdates feed. MiWay rebuilds it
-// about every 15 s (Last-Modified 11:21:22 then 11:21:37 on 2026-12-09):
-// 30 s stays well above the data, and is never read again sooner.
-export const FEED_REBUILD_MS = 30_000;
+// The floor between two reads of the TripUpdates feed: never read again sooner
+// than the operator rebuilds it.
+export const FEED_REBUILD_MS = NETWORK.realtime?.rebuildMs ?? 30_000;
 
 // A network without a real-time feed (RTC Québec) never reads one: the label
 // only has to exist.

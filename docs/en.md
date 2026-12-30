@@ -70,7 +70,9 @@ from the list, the card says it under the departures.
 - **If the timetable does not answer**, or does not cover today, the tracked
   buses still show, with "(incomplete list)" in the summary. If no tracked bus is
   coming either, the stop says that the departures are unknown, never a wrong "no
-  departure". The timetable is asked again after 5 minutes.
+  departure". The timetable is asked again a few minutes later, then ever less often while
+  the failure lasts (6 hours apart at most). A stop refused while the others are
+  answered is asked again after 5 minutes, then 10, 20 and 30.
 - **Express route status**: the MiWay service alerts, read every 2 minutes.
 
 When a MiWay server answers with an error, is overloaded (HTTP 429, 5xx) or
@@ -142,13 +144,13 @@ not been read for a while.
 - **Departure approaching**: a bus **tracked live** gets under 1, 2, 3, 5, 10 or
   15 minutes. Example: "when the 17 is 5 minutes away, turn the hall light on".
   The scenes you already have keep working, without any change.
-- **Departure (live or scheduled)**: the same, with one more choice, **Departures
+- **Departure approaching (choice)**: the same, with one more choice, **Departures
   that count**. "Tracked live only", the initial setting, is the trigger above.
   "Also scheduled, not tracked" counts the times marked **~** too: the scene may
   then start for a bus that comes much later, or that has gone by early.
 - For both:
-  - A bus starts the scene once for a given number of minutes, even when its time
-    swings, or when it is first scheduled, then tracked (restarting the
+  - A bus starts the scene once per passage for a given number of minutes, even
+    when its time swings, or when it is first scheduled, then tracked (restarting the
     integration forgets it). If Gladys refuses the event, it is sent once more, at
     the next read, if it still holds.
   - A bus already under that number of minutes when it comes on the list does not
@@ -175,18 +177,18 @@ not been read for a while.
 
 ## Troubleshooting
 
-| Message or symptom                                                         | What to do                                                                                                                                     |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| "set the address of your house"                                            | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                         |
-| "Gladys did not share the location of your house"                          | Reinstall the integration and accept the location access, or type stop numbers.                                                                |
-| Nothing in the Discover tab                                                | Read the message of the configuration page: it says what is missing.                                                                           |
-| "Stop … is not in the MiWay stop list"                                     | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                 |
-| "MiWay did not answer well lately: next try in …"                          | Nothing to do: the integration tries again by itself at that time; the devices show 999 / `Unknown`.                                           |
-| "(incomplete list)", "The timetable service (Transitous) is not answering" | Nothing to do: the tracked buses still show, and the timetable is asked again.                                                                 |
-| "…has not been updated for … min"                                          | The MiWay feed has stopped: nothing to do, the devices come back with it.                                                                      |
-| "The MiWay open data feed is gone", "…refuses the feed"                    | MiWay moved, withdrew or restricted its feed: watch the updates of this integration.                                                           |
-| A stop stays at 999                                                        | No departure in the next 16 hours, or a route filter matching no route of the stop.                                                            |
-| The "Departure approaching" scene does not start                           | The bus was not tracked live (**~**): use "Departure (live or scheduled)". Or the **Route** is not written as on the board (`45A`, not `45a`). |
+| Message or symptom                                                         | What to do                                                                                                                                                                               |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "set the address of your house"                                            | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                                                                   |
+| "Gladys did not share the location of your house"                          | Reinstall the integration and accept the location access, or type stop numbers.                                                                                                          |
+| Nothing in the Discover tab                                                | Read the message of the configuration page: it says what is missing.                                                                                                                     |
+| "Stop … is not in the MiWay stop list"                                     | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                                                           |
+| "MiWay did not answer well lately: next try in …"                          | Nothing to do: the integration tries again by itself at that time; the devices show 999 / `Unknown`.                                                                                     |
+| "(incomplete list)", "The timetable service (Transitous) is not answering" | Nothing to do: the tracked buses still show. The timetable is asked again, ever less often while the failure lasts (6 hours apart at most).                                              |
+| "…has not been updated for … min"                                          | The MiWay feed has stopped: nothing to do, the devices come back with it.                                                                                                                |
+| "The MiWay open data feed is gone", "…refuses the feed"                    | MiWay moved, withdrew or restricted its feed: watch the updates of this integration.                                                                                                     |
+| A stop stays at 999                                                        | No departure in the next 16 hours, or a route filter matching no route of the stop.                                                                                                      |
+| The "Departure approaching" scene does not start                           | The bus was not tracked live (**~**): use "Departure approaching (choice)" and choose "Also scheduled, not tracked". Or the **Route** is not written as on the board (`45A`, not `45a`). |
 
 ## Privacy, data and licences
 

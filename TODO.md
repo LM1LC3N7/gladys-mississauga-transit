@@ -79,6 +79,10 @@ google_transit.zip`): no form, no copy needed.
 - **"Read the next departures" may now give a scheduled departure**, in the scenes made
   before too: it is the next bus. Those that want a tracked one test the output
   "Tracked live (yes/no)". The same for scenes on the minutes of a stop device.
+- **A feed older than 10 minutes is refused** (v0.1.2 only logged it). Not measured at
+  night yet: if MiWay freezes its feed when few buses run, raise
+  `NETWORK.realtime.deadFeedSeconds`. The `start_date` of the trips of after midnight is
+  not measured either: both readings are handled.
 - **Direction not compared** when pairing: five of the seven networks read on
   2026-12-30 number it their own way in the feed.
 
@@ -95,6 +99,12 @@ google_transit.zip`): no form, no copy needed.
 - A route filter at a stop with more than 400 departures in the next 999 minutes: a
   first departure after them reads "no departure". The busiest MiWay stop has 480 a
   day (400 departures are 20 hours).
+- A loop when the timetable does not answer: the scene starts for the first passage only
+  (nothing tells the second one from a late first one).
+- After a long failure of Transitous (10 hours), its pause may last up to 6 hours more:
+  the stops show the tracked buses only, "(incomplete list)".
+- A feed that dates the trips of after midnight by the calendar, without a start time: a
+  cancellation of the night after, sent a day ahead, would hide the bus of tonight.
 - A trip neither named, nor dated by its start, nor by a delay is paired with the
   nearest scheduled one of its route within 10 minutes. It never happens at MiWay.
 
@@ -108,10 +118,6 @@ google_transit.zip`): no form, no copy needed.
 
 ## Next
 
-- Not done on 2026-12-30, out of the scope: the name of the house in the logs of
-  `src/devices/suggestions.js`, `Object.hasOwn` in `routeLabel` (`src/api/stops.js`).
-  Nor the names of the stops in the log "Publishing N device(s)" (`src/app.js`).
-  gladys-st-louis-transit has all three.
 - Mutants: the 25 first ones of `scripts/mutants.json` killed on 2026-12-09 (five added
   here: code padding, canonical id, headsign hook, two on alert titles; a
   sixth, on the length check of the padding, was equivalent and dropped:

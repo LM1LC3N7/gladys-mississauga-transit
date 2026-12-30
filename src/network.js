@@ -108,6 +108,12 @@ export const NETWORK = {
     tripUpdatesUrl: `${FEEDS}/GTFS_RT/TripUpdate/TripUpdates.pb`,
     alertsUrl: `${FEEDS}/gtfs_rt/Alerts/Alerts.pb`,
     /**
+     * The TripUpdates are never read again sooner. MiWay rebuilds them about every
+     * 15 s (Last-Modified 11:21:22 then 11:21:37 on 2026-12-09): 30 s stays well
+     * above the data.
+     */
+    rebuildMs: 30_000,
+    /**
      * The request of one feed: nothing to add.
      * @param {string} url
      */

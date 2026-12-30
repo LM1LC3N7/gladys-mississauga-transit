@@ -27,13 +27,16 @@ import { NETWORK } from '../src/network.js';
 import { distanceMeters, stopByCode } from '../src/api/stops.js';
 import { stopTimesPayload } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
-import { clearPauses } from '../src/api/http.js';
+import { clearPauses, setHttpClock } from '../src/api/http.js';
 
 const HOME = { lat: 43.593809, lon: -79.646228 };
 const NOW = Date.UTC(2026, 9, 11, 16, 0, 0);
 
 beforeEach(() => clearTransitousCache());
-afterEach(() => restoreFetch());
+afterEach(() => {
+  restoreFetch();
+  setHttpClock();
+});
 
 test('Transitous ids give back the GTFS ids', () => {
   assert.equal(gtfsId('ca-on-MiWay_1406'), '1406');
@@ -195,6 +198,81 @@ test('a failed timetable is asked again after 5 minutes, an unknown stop after h
     await assert.rejects(timetableOf('1402', at(wait)), TransitousError);
     assert.equal(calls.length, 2, `${status}`);
   }
+});
+
+/** Several stops asked one after the other every minute, as the refresh loop does. */
+function everyStop(codes, answer) {
+  let minute = 0;
+  const calls = stubFetch({ '/v5/stoptimes': (url) => answer(url, minute) });
+  setHttpClock({ monotonic: () => 1_000_000 + minute * MINUTE });
+  const stopOf = (url) => gtfsId(new URL(url).searchParams.get('stopId'));
+  return {
+    /** @returns {Promise<{ known: string[], asked: string[] }>} */
+    async at(next) {
+      minute = next;
+      const before = calls.length;
+      const known = [];
+      for (const code of codes) {
+        await timetableOf(code, at(minute)).then(
+          () => known.push(code),
+          () => {},
+        );
+      }
+      await settled();
+      return { known, asked: calls.slice(before).map(({ url }) => stopOf(url)) };
+    },
+  };
+}
+
+test('a stop refused each time leaves their timetable to the others', async () => {
+  const broken = (url) =>
+    url.includes('_1402&') ? down : stopTimesPayload(NOW, [{ minutes: 700, stopId: '1403' }]);
+  const stops = everyStop(['1402', '1403', '0477'], broken);
+  // The first one refused pauses Transitous for a minute: the others were not asked.
+  assert.deepEqual(await stops.at(0), { known: [], asked: ['1402'] });
+  assert.deepEqual(await stops.at(0.5), { known: [], asked: [] });
+  // They are at the end of it; the one refused waits its turn.
+  assert.deepEqual(await stops.at(1), { known: ['1403', '0477'], asked: ['1403', '0477'] });
+  const asked = [];
+  for (let minute = 2; minute <= 130; minute += 1) {
+    const read = await stops.at(minute);
+    assert.deepEqual(read.known, ['1403', '0477'], `minute ${minute}`);
+    if (read.asked.includes('1402')) asked.push(minute);
+  }
+  // 5 minutes after the first time, then 10, 20, and every half hour.
+  assert.deepEqual(asked, [5, 15, 35, 65, 95, 125]);
+});
+
+test('a stop answered at last starts again from 5 minutes', async () => {
+  let answer = down;
+  const stops = everyStop(['1402'], () => answer);
+  const asked = async (...minutes) => {
+    const list = [];
+    for (const minute of minutes) if ((await stops.at(minute)).asked.length > 0) list.push(minute);
+    return list;
+  };
+  assert.deepEqual(await asked(0, 4.9, 5, 14.9, 15), [0, 5, 15]);
+  answer = stopTimesPayload(NOW, [{ minutes: 700 }]);
+  assert.deepEqual(await asked(34.9, 35), [35]);
+  answer = down;
+  assert.deepEqual(await asked(65, 69.9, 70), [65, 70]);
+});
+
+test('a read the pause holds back is no failure of the stop, and no line in the logs', async (t) => {
+  const warned = [];
+  for (const level of ['log', 'warn', 'error']) {
+    t.mock.method(console, level, (...parts) => warned.push(parts.join(' ')));
+  }
+  let answer = down;
+  const stops = everyStop(['1402', '1403'], () => answer);
+  for (const minute of [0, 0.2, 0.4, 0.6]) await stops.at(minute);
+  const lines = warned.filter((line) => /not read/.test(line) && !/debug/i.test(line));
+  assert.equal(lines.length, 1, lines.join('\n'));
+  // Its first failure of its own: 5 minutes, not 40.
+  assert.deepEqual((await stops.at(1)).asked, ['1403']);
+  answer = stopTimesPayload(NOW, [{ minutes: 700 }]);
+  assert.deepEqual((await stops.at(5.9)).asked, ['1402']);
+  assert.deepEqual((await stops.at(6)).asked, ['1403']);
 });
 
 test('a timetable about to run out is read again early; run out, it is unknown', async () => {
@@ -365,10 +443,10 @@ test('the timetable covers today when any stop has departures ahead', async () =
     { minutes: 1000, stopId: NETWORK.timetableLandmark },
   ]);
   assert.equal(await timetableCovers(until, at(0)), false);
-  // Not known is not covered.
+  // The landmark could not be read: nobody knows.
   clearTransitousCache();
   landmark = down;
-  assert.equal(await timetableCovers(until, at(0)), false);
+  assert.equal(await timetableCovers(until, at(0)), null);
   // Another stop already read is enough.
   clearTransitousCache();
   calls.length = 0;
@@ -399,6 +477,28 @@ test('headsigns lose the route they repeat', () => {
   // Not the MiWay pattern: kept as written.
   assert.equal(tidyHeadsign('Downtown', '17'), 'Downtown');
   assert.equal(tidyHeadsign('North Service Rd', '4'), 'North Service Rd');
+});
+
+test('a route is read as the stop table writes it, spaces in the headsign or not', async (t) => {
+  const { routeLabel } = NETWORK.gtfs;
+  t.after(() => {
+    NETWORK.gtfs.routeLabel = routeLabel;
+  });
+  // Guelph writes "58 U" for the 58U.
+  assert.equal(tidyHeadsign('58 U Edinburgh', '58U'), 'Edinburgh');
+  assert.equal(tidyHeadsign('58U Edinburgh', '58 U'), 'Edinburgh');
+  assert.equal(tidyHeadsign('5.8 Edinburgh', '5.8'), 'Edinburgh');
+  assert.equal(tidyHeadsign('508 Edinburgh', '5.8'), '508 Edinburgh');
+  assert.equal(tidyHeadsign('17th Street', '17'), '17th Street');
+  const routeOf = async (entry) => {
+    clearTransitousCache();
+    stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 3, ...entry }]) });
+    return (await timetableOf('1402', at(0))).departures[0].route;
+  };
+  assert.equal(await routeOf({ routeId: 'new', shortName: '058' }), '58');
+  NETWORK.gtfs.routeLabel = (row) => `${row.route_id}/${row.route_short_name}`;
+  assert.equal(await routeOf({ routeId: 'new', shortName: '058' }), 'new/058');
+  assert.equal(await routeOf({ routeId: '17', shortName: '058' }), '17');
 });
 
 test('a stop description is cached for a day, and survives a failed refresh', async () => {

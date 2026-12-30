@@ -118,6 +118,7 @@ test('an empty watch list still walks the feed', () => {
   const feed = encodeFeed({ timestamp: NOW, entities: [{ tripUpdate: { trip: {} } }] });
   assert.deepEqual(decodeTripUpdates(feed, []), {
     timestamp: NOW,
+    tripCount: 1,
     stopTimes: [],
     runs: [],
   });
@@ -403,7 +404,7 @@ test('every trip is told with its day, its state and the first stop it still lis
     entities: [
       {
         tripUpdate: {
-          trip: { tripId: 'A', startDate: '20261010' },
+          trip: { tripId: 'A', startDate: '20261010', startTime: '24:05:00' },
           stopTimeUpdates: [
             { stopId: '1' },
             { stopId: '2', departure: { time: NOW + 60, delay: -120 } },
@@ -416,10 +417,22 @@ test('every trip is told with its day, its state and the first stop it still lis
     ],
   });
   assert.deepEqual(decodeTripUpdates(feed, []).runs, [
-    { tripId: 'A', startDate: '20261010', cancelled: false, nextScheduled: NOW + 180 },
-    { tripId: 'B', startDate: undefined, cancelled: true, nextScheduled: undefined },
-    { tripId: 'C', startDate: undefined, cancelled: true, nextScheduled: undefined },
+    {
+      tripId: 'A',
+      startDate: '20261010',
+      startTime: '24:05:00',
+      cancelled: false,
+      nextScheduled: NOW + 180,
+    },
+    ...['B', 'C'].map((tripId) => ({
+      tripId,
+      startDate: undefined,
+      startTime: undefined,
+      cancelled: true,
+      nextScheduled: undefined,
+    })),
   ]);
+  assert.equal(decodeTripUpdates(feed, []).tripCount, 3);
 });
 
 test('a call keeps when its trip started, and whether it is the last one listed', () => {
@@ -451,4 +464,23 @@ test('a call keeps when its trip started, and whether it is the last one listed'
       ['B', undefined, false],
     ],
   );
+});
+
+test('a delay counted from the wrong day is put back on the right one', () => {
+  // Rome, after midnight: the time is right, the delay a day out.
+  const delays = [90 - 86_400, 90 + 86_400, 90, -600, 43_000, undefined];
+  const feed = encodeFeed({
+    entities: delays.map((delay, index) => ({
+      tripUpdate: {
+        trip: { tripId: `T${index}` },
+        stopTimeUpdates: [{ stopId: '9', departure: { time: NOW + 600, delay } }],
+      },
+    })),
+  });
+  const { stopTimes, runs } = decodeTripUpdates(feed, ['9']);
+  assert.deepEqual(
+    stopTimes.map(({ departure }) => departure.delay),
+    [90, 90, 90, -600, 43_000, undefined],
+  );
+  assert.equal(runs[0].nextScheduled, NOW + 510);
 });

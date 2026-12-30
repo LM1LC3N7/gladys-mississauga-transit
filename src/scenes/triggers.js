@@ -112,12 +112,17 @@ export const BIKE_EVENTS = {
 const previousReadings = new Map();
 
 /**
- * @typedef {{ trips: Set<string>, above: Set<number>, trackedAt: number | null,
- *   fired: Set<string>, refused: Set<string>, seenAt: number }} FollowedRun
- *   `trips`: the trip_ids it came under; `above`: the marks the run was seen above;
- *   `trackedAt`: the last time a tracked vehicle was due (POSIX seconds); `fired`:
- *   the events already sent; `refused`: those of the last read that Gladys did not
- *   take; `seenAt` on the monotonic clock
+ * @typedef {{ planned?: number, above: Set<number>, fired: Set<string>,
+ *   refused: Set<string> }} Passage
+ *   One call of a run at the stop: a loop has several. `planned`: its time in the
+ *   timetable (POSIX seconds), unknown while that does not answer; `above`: the
+ *   marks it was seen above; `fired`: the events already sent; `refused`: those of
+ *   the last read that Gladys did not take
+ * @typedef {{ trips: Set<string>, passages: Passage[], last?: Passage,
+ *   tracked: { time: number, scheduled?: number } | null, seenAt: number }} FollowedRun
+ *   `trips`: the trip_ids it came under; `last`: the passage last listed;
+ *   `tracked`: when a tracked vehicle was last due, and its planned time (POSIX
+ *   seconds); `seenAt` on the monotonic clock
  */
 /** @type {Map<string, Map<string, FollowedRun>>} per blueprint key, then run. */
 const followedRuns = new Map();
@@ -134,6 +139,12 @@ export const FORGET_RUN_MS = 3 * 60 * 60_000;
 export const TRUSTED_DELAY_SECONDS = 2 * 60;
 
 /**
+ * Two planned times closer than this are one passage, corrected by a minute in a
+ * new timetable: the shortest loop seen takes four.
+ */
+export const SAME_PASSAGE_SECONDS = 2 * 60;
+
+/**
  * Forget where one device stood: the next reading starts afresh (a device in
  * outage, src/devices/outage.js). The events already sent are remembered: the
  * same bus is not announced twice.
@@ -142,8 +153,10 @@ export const TRUSTED_DELAY_SECONDS = 2 * 60;
 export function forgetSceneReading(key) {
   previousReadings.delete(key);
   for (const run of followedRuns.get(key)?.values() ?? []) {
-    run.above.clear();
-    run.refused.clear();
+    for (const passage of run.passages) {
+      passage.above.clear();
+      passage.refused.clear();
+    }
   }
 }
 
@@ -176,6 +189,29 @@ function followedRun(runs, { run, tripId }, listed) {
 }
 
 /**
+ * The passage of a run a departure is. Without its planned time it is the one last
+ * listed: better a scene that does not start than one that starts twice.
+ * @param {FollowedRun} run
+ * @param {number | undefined} planned
+ * @returns {Passage}
+ */
+function passageOf(run, planned) {
+  const known =
+    planned === undefined
+      ? run.last
+      : (run.passages.find(
+          (passage) => Math.abs(passage.planned - planned) < SAME_PASSAGE_SECONDS,
+        ) ?? run.passages.find((passage) => passage.planned === undefined));
+  if (known) {
+    known.planned ??= planned;
+    return known;
+  }
+  const passage = { planned, above: new Set(), fired: new Set(), refused: new Set() };
+  run.passages.push(passage);
+  return passage;
+}
+
+/**
  * The marks the departures of a stop just crossed.
  *
  * A bus is followed by its run (trip_id and day of service), so the next bus of
@@ -185,7 +221,8 @@ function followedRun(runs, { run, tripId }, listed) {
  * for "10" is as entitled to run as one waiting for "5". A run never seen above
  * a mark does not fire it — it appeared, it did not approach.
  *
- * A mark fires once per run: an estimate that goes 6, 4, 6, 4 is one bus, and so
+ * A mark fires once per passage of a run (a loop comes back, twenty minutes later,
+ * and may be waited for again): an estimate that goes 6, 4, 6, 4 is one bus, and so
  * is a scheduled one that comes tracked, later. When the tracking of a run stops,
  * its scheduled time counts again for the scenes that take it, unless the vehicle
  * was last due far from it.
@@ -194,8 +231,8 @@ function followedRun(runs, { run, tripId }, listed) {
  * still the lowest mark of a vehicle that has not left.
  *
  * @param {Map<string, FollowedRun>} runs what is known of the runs, updated
- * @param {{ run?: string, tripId?: string, route: string, time: number,
- *   minutes: number, realtime: boolean, gone?: boolean }[]} departures
+ * @param {{ run?: string, tripId?: string, route: string, planned?: number,
+ *   scheduled?: number, time: number, minutes: number, realtime: boolean, gone?: boolean }[]} departures
  * @param {number} now monotonic clock
  * @returns {{ departure: object, threshold: number, answer: object, refused?: () => void }[]}
  *   `refused`: to call when Gladys did not take the event (no second time)
@@ -204,8 +241,10 @@ export function departureCrossings(runs, departures, now) {
   // What Gladys refused after the previous read is tried again by this one only.
   const refused = new Map();
   for (const [id, run] of runs) {
-    refused.set(run, run.refused);
-    run.refused = new Set();
+    for (const passage of run.passages) {
+      refused.set(passage, passage.refused);
+      passage.refused = new Set();
+    }
     if (now - run.seenAt > FORGET_RUN_MS) runs.delete(id);
   }
   const followed = departures.filter(({ run }) => run);
@@ -214,48 +253,49 @@ export function departureCrossings(runs, departures, now) {
   for (const departure of followed) {
     const run = followedRun(runs, departure, listed) ?? {
       trips: new Set(),
-      above: new Set(),
-      trackedAt: null,
-      fired: new Set(),
-      refused: new Set(),
+      passages: [],
+      tracked: null,
     };
     for (const [id, other] of runs) if (other === run) runs.delete(id);
     runs.set(departure.run, run);
     listed.add(run);
     run.trips.add(departure.tripId);
     run.seenAt = now;
-    if (departure.realtime) run.trackedAt = departure.time;
+    const { time, scheduled } = departure;
+    if (departure.realtime) run.tracked = { time, scheduled };
     else if (
-      run.trackedAt !== null &&
-      Math.abs(run.trackedAt - departure.time) > TRUSTED_DELAY_SECONDS
+      run.tracked &&
+      Math.abs(run.tracked.time - (run.tracked.scheduled ?? time)) > TRUSTED_DELAY_SECONDS
     ) {
       continue;
     }
+    const passage = passageOf(run, departure.planned);
+    run.last = passage;
     // Its time is past: nothing to announce any more, however far it was before.
     if (departure.gone) continue;
     const answers = departure.realtime ? ['LEGACY', 'LIVE', 'ALL'] : ['ALL'];
     for (const threshold of DEPARTURE_THRESHOLDS) {
       if (departure.minutes > threshold) {
-        run.above.add(threshold);
+        passage.above.add(threshold);
         continue;
       }
-      if (!run.above.has(threshold)) continue;
+      if (!passage.above.has(threshold)) continue;
       for (const answer of answers) {
         const mark = `${answer}:${threshold}`;
-        if (run.fired.has(mark)) continue;
-        run.fired.add(mark);
+        if (passage.fired.has(mark)) continue;
+        passage.fired.add(mark);
         crossings.push({
           departure,
           threshold,
           answer: ANSWERS[answer],
-          refused: () => run.refused.add(mark),
+          refused: () => passage.refused.add(mark),
         });
       }
     }
     // "10 minutes" is not worth saying any more once "3 minutes" is true.
     const lowest = DEPARTURE_THRESHOLDS.find((threshold) => departure.minutes <= threshold);
     for (const answer of answers) {
-      if (refused.get(run)?.delete(`${answer}:${lowest}`)) {
+      if (refused.get(passage)?.delete(`${answer}:${lowest}`)) {
         crossings.push({ departure, threshold: lowest, answer: ANSWERS[answer] });
       }
     }
@@ -466,10 +506,10 @@ export async function publishSceneEvents(gladys, blueprint, name, reading, langu
   for (const { key, data, refused } of events) {
     try {
       await gladys.publishSceneEvent(key, data);
-      logger.info(`Scene event ${key} fired for ${name}`);
+      logger.info(`Scene event ${key} fired for ${blueprint.key}`);
     } catch (err) {
       if (wasNotTaken(err)) refused?.();
-      logger.warn(`Scene event ${key} for ${name} could not be published: ${err.message}`);
+      logger.warn(`Scene event ${key} for ${blueprint.key} could not be published: ${err.message}`);
     }
   }
 }

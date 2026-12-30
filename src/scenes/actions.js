@@ -27,6 +27,10 @@ export const SCENE_ACTION_KEYS = {
   GET_LINE_STATUS: 'get_line_status',
 };
 
+/** The credit an open data licence asks for next to the data (`NETWORK.attributionShort`). */
+const creditOf = (language) =>
+  NETWORK.attributionShort ? { attribution: NETWORK.attributionShort[language] } : {};
+
 /** Turn a DeviceSelectionError into a plain error the scene log can show. */
 function rethrowReadable(err) {
   if (err?.userMessage) {
@@ -66,6 +70,7 @@ const RAW_SCENE_ACTIONS = {
         incomplete,
       ),
       count: departures.length,
+      ...creditOf(config.language),
     };
   },
 
@@ -88,6 +93,7 @@ const RAW_SCENE_ACTIONS = {
       status_label: STATUS_LABELS[line.status][config.language],
       message: line.message,
       normal: line.status === 'normal',
+      ...creditOf(config.language),
     };
   },
 };

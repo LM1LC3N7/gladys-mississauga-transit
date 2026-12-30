@@ -379,8 +379,8 @@
     {
       "key": "departure_approaching_tracking",
       "label": {
-        "en": "Departure (live or scheduled)",
-        "fr": "Passage (en direct ou prévu)"
+        "en": "Departure approaching (choice)",
+        "fr": "Passage imminent (au choix)"
       },
       "description": {
         "en": "A departure of a watched stop is now less than the chosen number of minutes away. By default, only vehicles tracked live count.",

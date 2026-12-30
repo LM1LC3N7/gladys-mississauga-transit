@@ -115,7 +115,7 @@ test('a polled bus starts the scenes of both triggers, with the stop and a text 
   };
   serve([tracked('T1', 7 * 60 + 30)], [{ minutes: 7, tripId: 'T1' }]);
   await poll();
-  serve([tracked('T1', 4 * 60 + 30)], [{ minutes: 4, tripId: 'T1' }]);
+  serve([tracked('T1', 4 * 60 + 30)], [{ minutes: 7, tripId: 'T1' }]);
   await poll();
   const data = {
     stop: 'transit-stop:1402',
@@ -181,7 +181,7 @@ test('scene action get_next_departures reads now and filters by route', async ()
 });
 
 test('get_next_departures: "none" is an answer, "unknown" a failure', async () => {
-  serve([], [{ minutes: 10 }]);
+  serve([], [{ minutes: 10.5 }]);
   assert.deepEqual(await nextDepartures('2'), {
     route: '',
     minutes: null,
@@ -201,6 +201,47 @@ test('get_next_departures: "none" is an answer, "unknown" a failure', async () =
   await assert.rejects(nextDepartures('2'), { message: ROUTES_MISSING.partial.en });
   const any = await nextDepartures('');
   assert.deepEqual([any.count, any.route, any.summary], [1, '?', '? ~9 min']);
+});
+
+test('the credit a licence asks for goes with the outputs of the actions', async (t) => {
+  t.after(() => {
+    delete NETWORK.attributionShort;
+  });
+  // Guelph.
+  NETWORK.attributionShort = { en: 'Data: the City', fr: 'Données : la Ville' };
+  serve([], [{ minutes: 10.5 }]);
+  assert.equal((await nextDepartures('')).attribution, 'Données : la Ville');
+  restoreFetch();
+  stubFetch({ [ALERTS_PATH]: alertsFeed([]) });
+  const status = await SCENE_ACTIONS.get_line_status(createFakeGladys(), {
+    fields: { line: '109' },
+    config,
+  });
+  assert.equal(status.attribution, 'Données : la Ville');
+});
+
+test('the logs tell the device of an event by its number, not by its name', async (t) => {
+  const logged = [];
+  for (const level of ['log', 'warn', 'error']) {
+    t.mock.method(console, level, (...parts) => logged.push(parts.join(' ')));
+  }
+  const gladys = createFakeGladys();
+  gladys.devices = [{ external_id: 'transit-stop:1402', name: 'Bus of Camille' }];
+  const poll = async (seconds) => {
+    serve([tracked('T1', seconds)], [{ minutes: 7, tripId: 'T1' }]);
+    clearPollSchedule();
+    await pollDevice(gladys, { external_id: 'transit-stop:1402' }, config);
+  };
+  await poll(450);
+  await poll(270);
+  gladys.publishSceneEvent = async () => {
+    throw new Error('no');
+  };
+  await poll(150);
+  const text = logged.join('\n');
+  assert.match(text, /departure_approaching fired for transit-stop:1402/);
+  assert.match(text, /departure_approaching for transit-stop:1402 could not/);
+  assert.doesNotMatch(text, /Camille/);
 });
 
 test('the line trigger fires on the second poll, never on the first', async () => {

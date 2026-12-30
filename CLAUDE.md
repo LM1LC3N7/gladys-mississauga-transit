@@ -145,7 +145,9 @@ cards.
   doubling to 6 hours, never shorter than `Retry-After` (capped at 6 h);
   pauses run on the monotonic clock and are saved in `/data/pauses.json`
   dated on the wall clock; bodies are read up to 8 MB (errors 64 KB). Requests
-  that fail together count once.
+  that fail together count once. All the stops share the pause of Transitous: a read it
+  held back is made as soon as it ends, a stop refused waits 5, 10, 20 then 30 minutes
+  (`retryAfter` in `src/api/transitous.js`), so that it does not use up every end of it.
 
 ## The board of a stop (`src/api/board.js`)
 
@@ -155,15 +157,23 @@ hour (2026-12-30). What holds the two sources together:
 - **One bus, one departure.** `pairCalls` pairs each call of the feed with a call of
   the timetable: trip_id and day of service, then, for a trip_id the timetable does not
   have, the start time of the trip, the planned minute (when the feed gives `delay`), the
-  nearest one of the route within 10 minutes. `run` is the timetable's name of the bus,
-  whichever source shows it: the scenes follow it.
+  nearest one of the route within 10 minutes. The calls of a loop are paired in order. A
+  trip of after midnight dated by the calendar ("00:22" of the 31st for the "24:22" of the
+  30th) is the same run (`sameDay`). `run` is the timetable's name of the bus,
+  whichever source shows it, `planned` which of its calls: the scenes follow both.
 - **A scheduled departure is hidden** when its run is cancelled, followed past the
   stop, or was given here a time that is now over (`lastSeen`).
 - **The last stop a trip lists is its terminus**, unless the timetable has the trip
   leave from there.
 - **What is unknown is said** (`incomplete`, or an error with a `userMessage`), never
   "no departure": timetable down, run out, not covering today
-  (`NETWORK.timetableLandmark` tells it from a quiet stop), route without a number.
+  (`NETWORK.timetableLandmark` tells it from a quiet stop; not read, it tells nothing),
+  route without a number.
+- **The sisters share this code.** What differs is in `src/network.js`; MiWay uses none of
+  these: `realtime.routeId(stopTime)` (the route of a trip sent without it, Hamilton,
+  Guelph, Halifax), `realtime.skipsStops` (stops ahead left out of the feed, Barrie),
+  `realtime.deadFeedSeconds`, `routeLabel(routeId)` (a table of the day, Hamilton, Guelph),
+  `keepRouteZeros` (Rome), `attributionShort` (Guelph).
 
 ## The scenes "departure approaching"
 

@@ -219,12 +219,21 @@ function forEachField(reader, onField) {
   }
 }
 
+const DAY_SECONDS = 24 * 60 * 60;
+
+/**
+ * A delay on the right day. Rome counts the trips of after midnight from the wrong
+ * one: a delay of a day too much or too little, next to a time that is right.
+ * @param {number} delay in seconds
+ */
+const withinADay = (delay) => delay - Math.round(delay / DAY_SECONDS) * DAY_SECONDS;
+
 /** StopTimeEvent -> `{ time, delay }`, either possibly undefined. */
 function readStopTimeEvent(reader) {
   const event = {};
   forEachField(reader, (field, wire) => {
     if (field === 1 && wire === WIRE.VARINT) {
-      event.delay = reader.readSignedVarint();
+      event.delay = withinADay(reader.readSignedVarint());
     } else if (field === 2 && wire === WIRE.VARINT) {
       event.time = reader.readSignedVarint();
     } else {
@@ -420,6 +429,7 @@ function readEntity(reader, stopIds) {
  * @param {Iterable<string>} watchedStopIds GTFS stop_id values
  * @returns {{
  *   timestamp: number | undefined,
+ *   tripCount: number,
  *   stopTimes: {
  *     stopId: string, routeId: string | undefined, tripId: string | undefined,
  *     headsign: string | undefined,
@@ -429,15 +439,17 @@ function readEntity(reader, stopIds) {
  *     departure: { time?: number, delay?: number } | undefined,
  *     startDate: string | undefined, startTime: string | undefined, lastListed: boolean,
  *   }[],
- *   runs: { tripId: string, startDate: string | undefined, cancelled: boolean,
- *     nextScheduled: number | undefined }[],
- * }} the feed timestamp (POSIX seconds), the matching stop times, and every
- *   trip the feed names, calling at a watched stop or not
+ *   runs: { tripId: string, startDate: string | undefined, startTime: string | undefined,
+ *     cancelled: boolean, nextScheduled: number | undefined }[],
+ * }} the feed timestamp (POSIX seconds), the trip updates of the whole feed, the
+ *   matching stop times, and every trip the feed names, calling at a watched stop
+ *   or not
  */
 export function decodeTripUpdates(buffer, watchedStopIds) {
   const stopIds = new Set(watchedStopIds);
   const reader = new Reader(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
   let timestamp;
+  let tripCount = 0;
   const stopTimes = [];
   // Every trip, watched stop or not: the twin update of a cancelled one (same
   // trip, no relationship) must not show it, nor must the timetable; and a trip
@@ -467,11 +479,14 @@ export function decodeTripUpdates(buffer, watchedStopIds) {
         tripUpdate?.properties.tripId ||
         undefined;
       const startDate = tripUpdate?.trip.startDate || undefined;
+      const startTime = tripUpdate?.trip.startTime || undefined;
+      if (tripUpdate) tripCount += 1;
       if (tripId) {
         const relationship = tripUpdate.trip.scheduleRelationship;
         runs.push({
           tripId,
           startDate,
+          startTime,
           cancelled:
             relationship === TRIP_SCHEDULE_RELATIONSHIP.CANCELED ||
             relationship === TRIP_SCHEDULE_RELATIONSHIP.DELETED,
@@ -484,7 +499,7 @@ export function decodeTripUpdates(buffer, watchedStopIds) {
           routeId: tripUpdate.trip.routeId || undefined,
           tripId,
           startDate,
-          startTime: tripUpdate.trip.startTime || undefined,
+          startTime,
           lastListed: update.lastListed,
           headsign: tripUpdate.properties.headsign || undefined,
           directionId: tripUpdate.trip.directionId,
@@ -500,7 +515,7 @@ export function decodeTripUpdates(buffer, watchedStopIds) {
     return false;
   });
 
-  return { timestamp, stopTimes, runs };
+  return { timestamp, tripCount, stopTimes, runs };
 }
 
 // --- Service alerts ------------------------------------------------------------

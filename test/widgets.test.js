@@ -29,7 +29,7 @@ const config = normalizeConfig({ stops: '1402', language: 'fr' });
 function routes(extra = {}) {
   const now = Math.floor(Date.now() / 1000);
   return {
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 100, tripId: 'P' }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 100.5, tripId: 'P' }]),
     [TRIP_UPDATES_PATH]: encodeFeed({
       timestamp: now,
       entities: Array.from({ length: 12 }, (_, index) => ({

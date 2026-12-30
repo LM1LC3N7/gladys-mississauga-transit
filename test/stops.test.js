@@ -49,6 +49,24 @@ test('route ids become the labels riders use', () => {
   assert.equal(normalizeRoute('45a'), '45A');
 });
 
+test('a route id of the feed is looked up in the table only', () => {
+  assert.equal(routeLabel('constructor'), null);
+  assert.equal(routeLabel('toString'), null);
+});
+
+test('what a sister network says of its routes', (t) => {
+  t.after(() => {
+    delete NETWORK.routeLabel;
+    delete NETWORK.keepRouteZeros;
+  });
+  // Hamilton, Guelph: the table of the day first, then the one shipped.
+  NETWORK.routeLabel = (id) => (id === '5829' ? '10' : null);
+  assert.deepEqual(['5829', '17', 'nope'].map(routeLabel), ['10', '17', null]);
+  // Rome: "05" and "5" are two lines.
+  NETWORK.keepRouteZeros = true;
+  assert.equal(normalizeRoute(' 05b '), '05B');
+});
+
 test('the stops near a point come closest first, within the radius', () => {
   // City Centre Transit Terminal, Platform E.
   const near = stopsNear({ lat: 43.593809, lon: -79.646228 }, 150);

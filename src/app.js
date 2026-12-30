@@ -217,7 +217,7 @@ export function createApp({
     logger.info(
       devices.length === 0
         ? 'No device to publish: nothing is watched in the configuration'
-        : `Publishing ${devices.length} device(s): ${devices.map((device) => device.name).join(', ')}`,
+        : `Publishing ${devices.length} device(s)`,
     );
     await gladys.publishDiscoveredDevices(devices);
   }

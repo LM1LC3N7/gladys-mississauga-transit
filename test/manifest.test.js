@@ -507,3 +507,12 @@ test('the catalog countries: Canada, which needs Gladys >= 5.3.0', () => {
     .map(Number);
   assert.ok(major > 5 || (major === 5 && minor >= 3), 'countries needs Gladys 5.3.0');
 });
+
+test('the documentation names the scene triggers as the editor shows them', async () => {
+  for (const language of ['en', 'fr']) {
+    const doc = await readFile(new URL(`../docs/${language}.md`, import.meta.url), 'utf8');
+    for (const { label } of manifest.scene_triggers) {
+      assert.ok(doc.includes(`**${label[language].replace("'", '’')}**`), label[language]);
+    }
+  }
+});

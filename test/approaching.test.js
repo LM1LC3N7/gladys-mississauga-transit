@@ -11,6 +11,7 @@ import {
   forgetSceneReading,
   forgetSceneReadings,
   publishSceneEvents,
+  SAME_PASSAGE_SECONDS,
   SCENE_TRIGGERS,
   TRUSTED_DELAY_SECONDS,
 } from '../src/scenes/triggers.js';
@@ -58,6 +59,7 @@ const one = (minutes, more = {}) => {
         headsign: '',
         minutes,
         realtime,
+        planned: scheduled,
         scheduled,
         time: realtime ? scheduled + late : scheduled,
         gone: false,
@@ -196,6 +198,76 @@ test('a run is forgotten three hours after it was last listed', async (t) => {
   assert.deepEqual(await cross(), []);
   mono += 3 * HOUR + 1;
   assert.deepEqual(await cross(), ['all:5', 'live:5']);
+});
+
+test('a loop starts the scene at each passage of the bus', async () => {
+  const timetable = [
+    { minutes: 12, tripId: 'A' },
+    { minutes: 37, tripId: 'A' },
+    { minutes: 300, tripId: 'Z' },
+  ];
+  for (const late of [0, 15]) {
+    forget();
+    clearSceneMemory();
+    const { board } = follower();
+    const feed = [trip('A', [call(12 + late), call(37 + late)])];
+    const reads = [];
+    for (let at = late; at < 37 + late; at += 1) {
+      const left = at > 12 + late ? [trip('A', [call(37 + late)])] : feed;
+      reads.push(...(await board(at, left, timetable)));
+    }
+    const once = [1, 2, 3, 5, 10];
+    // Seen from 12 minutes, then from 24.
+    const marks = [...once, ...once, 15].map((mark) => `live:${mark}`).sort();
+    assert.deepEqual(of('live', reads).sort(), marks, `${late} minutes late`);
+    assert.equal(of('all', reads).length, 11);
+  }
+  // Scheduled only, the same.
+  forget();
+  clearSceneMemory();
+  const { board } = follower();
+  const reads = [];
+  for (let at = 0; at < 37; at += 1) reads.push(...(await board(at, [], timetable)));
+  assert.equal(reads.length, 11);
+});
+
+test('one passage: its planned time corrected, or not known for a while', async () => {
+  const { sent } = follower();
+  const at = (minutes, planned) => {
+    const board = one(minutes);
+    board.departures[0].planned = planned === undefined ? undefined : NOW + planned;
+    return sent(board);
+  };
+  await at(6);
+  assert.deepEqual(await at(4), ['all:5', 'live:5']);
+  // The timetable is back, a minute is corrected, then it is down again.
+  for (const planned of [720, 720 + SAME_PASSAGE_SECONDS - 1, undefined]) {
+    assert.deepEqual(await at(6, planned), []);
+    assert.deepEqual(await at(4, planned), [], `${planned}`);
+  }
+  // Further apart it is the next passage; the first one is remembered.
+  const next = 720 + SAME_PASSAGE_SECONDS;
+  await at(6, next);
+  assert.deepEqual(await at(4, next), ['all:5', 'live:5']);
+  await at(6, 720);
+  assert.deepEqual(await at(4, 720), []);
+  // Not known: the one last listed, not another.
+  await at(4, next);
+  assert.deepEqual(await at(3), ['all:3', 'live:3']);
+  await at(6, next);
+  assert.deepEqual(await at(3, next), []);
+});
+
+test('late at its first passage, a bus is not trusted for the second', async () => {
+  const { sent } = follower();
+  const second = { ...scheduled, planned: 37 };
+  await sent(one(12, { late: 600 }));
+  assert.deepEqual(await sent(one(14, second)), []);
+  assert.deepEqual(await sent(one(4, second)), []);
+  clearSceneMemory();
+  await sent(one(12));
+  assert.deepEqual(await sent(one(14, second)), []);
+  assert.deepEqual(await sent(one(4, second)), ['all:10', 'all:5']);
 });
 
 // --- The tracking stops on the approach ----------------------------------------------

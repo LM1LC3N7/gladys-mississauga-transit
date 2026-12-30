@@ -113,7 +113,7 @@ function feeds() {
       ],
     }),
     [ALERTS]: alertsFeed([]),
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5, tripId: 'T1' }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5.5, tripId: 'T1' }]),
   });
 }
 
@@ -260,7 +260,7 @@ test('a new configuration compares no bus across the change', async () => {
         ],
       }),
     [ALERTS]: alertsFeed([]),
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5, tripId: 'T1' }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5.5, tripId: 'T1' }]),
   });
   createApp({ gladys, logger: silent, pauses: pauses(), timers: manualTimers() });
   for (const changed of [{}, { max_departures: 2 }, { max_departures: 1 }]) {
@@ -313,4 +313,19 @@ test('a refresh tick finding the previous one still running reads nothing', asyn
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('the logs count the devices published, without the names of the stops', async () => {
+  const gladys = wiredGladys();
+  feeds();
+  const logged = [];
+  const keep = (...parts) => logged.push(parts.join(' '));
+  const logger = { info: keep, warn: keep, error: keep, debug: keep };
+  createApp({ gladys, logger, pauses: pauses(), timers: manualTimers() });
+  await gladys.handlers.events.connected();
+  await until(() => gladys.discovered.length > 0, 'the devices');
+  const names = gladys.discovered[0].map(({ name }) => name);
+  assert.ok(names.length > 0);
+  assert.ok(logged.includes(`Publishing ${names.length} device(s)`), logged.join('\n'));
+  for (const name of names) assert.ok(!logged.join('\n').includes(name), name);
 });

@@ -21,7 +21,7 @@ the notes of the version's GitHub Release.
   announce yet are listed too, marked "~". A stop no longer says "no departure" (999)
   when a bus is due in twenty minutes: 999 now means no departure, neither tracked nor
   scheduled. Each stop asks Transitous once every half hour.
-- Scene trigger "Departure (live or scheduled)": the choice of the departures that
+- Scene trigger "Departure approaching (choice)": the choice of the departures that
   count, tracked live only or also scheduled. The scenes made with "Departure
   approaching" keep working unchanged, for the buses tracked live.
 - Scene variables "Tracked live (yes/no)" and "Tracked or scheduled", for both
@@ -33,9 +33,9 @@ the notes of the version's GitHub Release.
 - "Read the next departures", the widget and the devices give a scheduled departure
   when no tracked bus comes before it. The action fails when the list may miss the
   route asked for, instead of answering "0 departure".
-- "Departure approaching" starts once per bus and number of minutes, even when the
-  estimate swings; never for a bus already gone. An event Gladys refuses is sent once
-  more.
+- "Departure approaching" starts once per passage of a bus and number of minutes, even
+  when the estimate swings (a loop that comes back starts it again); never for a bus
+  already gone. An event Gladys refuses is sent once more.
 
 ### Fixed
 
@@ -43,7 +43,11 @@ the notes of the version's GitHub Release.
 - A bus ending its trip at the stop was listed as a departure.
 - A timetable that does not answer or does not cover today is said: "(incomplete
   list)", or "departures unknown".
-- A real-time feed that has stopped for over 10 minutes is no longer shown as fresh.
+- A real-time feed older than 10 minutes, or without a date, is refused: its departures
+  are said unknown (999, "no data right now") instead of being shown as fresh.
+- A stop the timetable service refuses each time no longer deprives the others of their
+  timetable.
+- The logs hold neither the name of the house nor those of the stops.
 - Requests failing together no longer double the pause of a source each time (up to 6
   hours).
 - A feed withdrawn, moved or refused is said as such, and read again after 5 minutes to

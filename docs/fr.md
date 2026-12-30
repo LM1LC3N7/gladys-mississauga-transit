@@ -74,7 +74,10 @@ manque quelque chose à la liste, la carte le dit sous les passages.
 - **Si les horaires ne répondent pas**, ou ne couvrent pas ce jour, les bus suivis
   restent affichés, avec « (liste incomplète) » dans le résumé. Si aucun bus suivi
   n’arrive non plus, l’arrêt dit que les passages sont inconnus, jamais « aucun
-  passage » à tort. Les horaires sont redemandés après 5 minutes.
+  passage » à tort. Les horaires sont redemandés quelques minutes plus tard, puis de
+  moins en moins souvent tant que la panne dure (toutes les 6 heures au plus long). Un arrêt
+  refusé alors que les autres ont leur réponse est redemandé après 5 minutes, puis 10,
+  20 et 30.
 - **État des lignes Express** : les alertes de service MiWay, lues toutes les
   2 minutes.
 
@@ -149,14 +152,14 @@ ou n’a pas pu être lu depuis un moment.
 - **Passage imminent** : un bus **suivi en direct** descend sous 1, 2, 3, 5, 10 ou
   15 minutes. Exemple : « quand la 17 est à 5 minutes, allumer l’entrée ». Vos
   scènes existantes continuent de fonctionner, sans rien changer.
-- **Passage (en direct ou prévu)** : le même, avec un choix de plus, **Passages
+- **Passage imminent (au choix)** : le même, avec un choix de plus, **Passages
   pris en compte**. « Suivis en direct seulement », le réglage de départ, est le
   déclencheur ci-dessus. « Aussi les passages prévus, non suivis » compte aussi les
   heures marquées **~** : la scène peut alors partir pour un bus qui passera bien
   plus tard, ou déjà passé en avance.
 - Pour les deux :
-  - Un bus ne lance qu’une fois la scène pour un même nombre de minutes, même si
-    son heure oscille, ou s’il est d’abord prévu puis suivi (redémarrer
+  - À chaque passage, un bus ne lance qu’une fois la scène pour un même nombre de
+    minutes, même si son heure oscille, ou s’il est d’abord prévu puis suivi (redémarrer
     l’intégration l’oublie). Si Gladys refuse l’événement, il est renvoyé une seule
     fois, à la lecture suivante, s’il est encore vrai.
   - Un bus déjà sous ce nombre de minutes quand il arrive dans la liste ne lance
@@ -184,18 +187,18 @@ ou n’a pas pu être lu depuis un moment.
 
 ## Dépannage
 
-| Message ou symptôme                                                          | Que faire                                                                                                                                                       |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| « renseignez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.                                                           |
-| « Gladys n’a pas partagé la position de votre maison »                       | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.                                                                     |
-| Rien dans l’onglet Découverte                                                | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                            |
-| « L’arrêt … n’est pas dans la liste des arrêts MiWay »                       | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l’intégration.                                                         |
-| « MiWay a mal répondu ces derniers temps : prochain essai dans … »           | Rien à faire : l’intégration réessaie d’elle-même à ce moment-là ; les appareils affichent 999 / `Inconnu`.                                                     |
-| « (liste incomplète) », « Le service d’horaires (Transitous) ne répond pas » | Rien à faire : les bus suivis restent affichés, et les horaires sont redemandés.                                                                                |
-| « … n’est plus mis à jour depuis … min »                                     | Le flux MiWay s’est arrêté : rien à faire, les appareils reviennent avec lui.                                                                                   |
-| « Le flux de données ouvertes de MiWay a disparu », « … refuse le flux »     | MiWay a déplacé, retiré ou restreint son flux : suivez les mises à jour de cette intégration.                                                                   |
-| Un arrêt reste à 999                                                         | Aucun passage dans les 16 prochaines heures, ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.                                                |
-| La scène « Passage imminent » ne part pas                                    | Le bus n’était pas suivi en direct (**~**) : prenez « Passage (en direct ou prévu) ». Ou la **Ligne** n’est pas écrite comme sur le tableau (`45A`, pas `45a`). |
+| Message ou symptôme                                                          | Que faire                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « renseignez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.                                                                                                                  |
+| « Gladys n’a pas partagé la position de votre maison »                       | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des numéros d’arrêt.                                                                                                                            |
+| Rien dans l’onglet Découverte                                                | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                                                                                   |
+| « L’arrêt … n’est pas dans la liste des arrêts MiWay »                       | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l’intégration.                                                                                                                |
+| « MiWay a mal répondu ces derniers temps : prochain essai dans … »           | Rien à faire : l’intégration réessaie d’elle-même à ce moment-là ; les appareils affichent 999 / `Inconnu`.                                                                                                            |
+| « (liste incomplète) », « Le service d’horaires (Transitous) ne répond pas » | Rien à faire : les bus suivis restent affichés. Les horaires sont redemandés, de moins en moins souvent tant que la panne dure (toutes les 6 heures au plus long).                                                     |
+| « … n’est plus mis à jour depuis … min »                                     | Le flux MiWay s’est arrêté : rien à faire, les appareils reviennent avec lui.                                                                                                                                          |
+| « Le flux de données ouvertes de MiWay a disparu », « … refuse le flux »     | MiWay a déplacé, retiré ou restreint son flux : suivez les mises à jour de cette intégration.                                                                                                                          |
+| Un arrêt reste à 999                                                         | Aucun passage dans les 16 prochaines heures, ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.                                                                                                       |
+| La scène « Passage imminent » ne part pas                                    | Le bus n’était pas suivi en direct (**~**) : prenez « Passage imminent (au choix) » et choisissez « Aussi les passages prévus, non suivis ». Ou la **Ligne** n’est pas écrite comme sur le tableau (`45A`, pas `45a`). |
 
 ## Vie privée, données et licences
 

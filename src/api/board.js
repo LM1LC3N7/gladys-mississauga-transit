@@ -28,6 +28,7 @@ import {
   STOP_SCHEDULE_RELATIONSHIP,
   TRIP_SCHEDULE_RELATIONSHIP,
 } from './gtfsRealtime.js';
+import { NETWORK } from '../network.js';
 import { fetchFeed, RealtimeApiError } from './realtime.js';
 import { normalizeRoute, routeLabel, stopByCode } from './stops.js';
 import { furtherTimetableOf, tidyHeadsign, timetableCovers, timetableOf } from './transitous.js';
@@ -121,19 +122,47 @@ const CANCELLED = new Set([
   TRIP_SCHEDULE_RELATIONSHIP.DELETED,
 ]);
 
+/** Whether a trip starts after midnight, on the day of service before ("24:22"). */
+const afterMidnight = (startTime) => /^(2[4-9]|[3-9]\d):/.test(startTime ?? '');
+
+/** The day after a "20261231". */
+function dayAfter(date) {
+  const [, year, month, day] = /^(\d{4})(\d{2})(\d{2})$/.exec(date);
+  const next = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + 1));
+  return next.toISOString().slice(0, 10).replaceAll('-', '');
+}
+
 /**
- * Whether the feed and the timetable speak of the same run: the same trip_id,
- * the same day of service. A feed that leaves the day out speaks of the run due
- * around now.
- * @param {{ tripId?: string, startDate?: string }} run
+ * Whether a run of the feed is on the day of a scheduled one. A feed that leaves
+ * the day out speaks of the run due around now. So does one that dates the trips
+ * starting after midnight by the calendar: the 24:22 of the 30th is the 00:22 of
+ * the 31st, and the same bus must not show twice.
+ * @param {{ startDate?: string, startTime?: string, time?: number }} run
  * @param {import('./transitous.js').ScheduledDeparture} entry
  * @param {number} nowSeconds
  */
-function sameRun(run, entry, nowSeconds) {
-  if (run.tripId !== entry.tripId) return false;
-  if (run.startDate && entry.date) return run.startDate === entry.date;
-  return Math.abs(entry.scheduled - nowSeconds) < SAME_DAY_SECONDS;
+function sameDay(run, entry, nowSeconds) {
+  const near = Math.abs(entry.scheduled - (run.time ?? nowSeconds)) < SAME_DAY_SECONDS;
+  if (!run.startDate || !entry.date) return near;
+  // The trip of the next night has the same id, and the date the calendar gives.
+  if (run.startDate === entry.date) return near || run.time === undefined;
+  return (
+    near &&
+    afterMidnight(entry.startTime) &&
+    !afterMidnight(run.startTime) &&
+    run.startDate === dayAfter(entry.date)
+  );
 }
+
+/**
+ * Whether the feed and the timetable speak of the same run: the same trip_id,
+ * the same day of service.
+ * @param {{ tripId?: string, startDate?: string, startTime?: string, time?: number }} run
+ * @param {import('./transitous.js').ScheduledDeparture} entry
+ * @param {number} nowSeconds
+ */
+const sameRun = (run, entry, nowSeconds) =>
+  run.tripId === entry.tripId && sameDay(run, entry, nowSeconds);
 
 /** "24:05", "0:05" and "00:05:00" are one start time, on a given day of service. */
 function minuteOfDay(time) {
@@ -153,16 +182,19 @@ function callsAt(feed, stop) {
   const here = feed.stopTimes.filter(({ stopId }) => ids.has(stopId));
   // A trip on a detour may come twice, as itself, and as the trip modified,
   // without a route.
+  // A network may find the route of a trip sent without it (`NETWORK.realtime.routeId`).
+  const routeIdOf = NETWORK.realtime?.routeId ?? (({ routeId }) => routeId);
+  const labelOf = (stopTime) => routeLabel(routeIdOf(stopTime));
   const named = new Map();
-  for (const { tripId, routeId } of here) {
-    const label = routeLabel(routeId);
-    if (label) named.set(tripId, label);
+  for (const stopTime of here) {
+    const label = labelOf(stopTime);
+    if (label) named.set(stopTime.tripId, label);
   }
   return here.map((stopTime) => {
     const event = stopTime.departure?.time ? stopTime.departure : stopTime.arrival;
     return {
       ...stopTime,
-      route: routeLabel(stopTime.routeId) ?? named.get(stopTime.tripId) ?? '',
+      route: labelOf(stopTime) ?? named.get(stopTime.tripId) ?? '',
       time: event?.time || undefined,
       delay: event?.delay,
       skipped: stopTime.scheduleRelationship === STOP_SCHEDULE_RELATIONSHIP.SKIPPED,
@@ -175,9 +207,45 @@ function callsAt(feed, stop) {
   });
 }
 
+/** The most calls of one run at a stop that are put in order. */
+const MAX_CALLS = 20;
+
+/**
+ * The calls of one run at a stop and those of the timetable, both in order: the
+ * most pairs, then the closest. A loop comes back: 15 minutes late, its first call
+ * is nearer the second one of the timetable than its own.
+ * @param {object[]} calls soonest first
+ * @param {import('./transitous.js').ScheduledDeparture[]} entries soonest first
+ * @param {(call: object, entry: object) => boolean} matches
+ * @returns {[object, object][]}
+ */
+function pairInOrder(calls, entries, matches) {
+  const late = (call, entry) => Math.abs(call.time - (call.delay ?? 0) - entry.scheduled);
+  let row = entries.map(() => ({ gap: 0, pairs: [] }));
+  row.push({ gap: 0, pairs: [] });
+  const better = (a, b) =>
+    b.pairs.length > a.pairs.length || (b.pairs.length === a.pairs.length && b.gap < a.gap) ? b : a;
+  for (const call of calls) {
+    const next = [row[0]];
+    for (const [index, entry] of entries.entries()) {
+      let best = better(next[index], row[index + 1]);
+      if (matches(call, entry)) {
+        const { gap, pairs } = row[index];
+        best = better(best, { gap: gap + late(call, entry), pairs: [...pairs, [call, entry]] });
+      }
+      next.push(best);
+    }
+    row = next;
+  }
+  return row.at(-1).pairs;
+}
+
+/** The calls that have a time, soonest first: a trip may come twice, in any order. */
+const timedCalls = (calls) => calls.filter(({ time }) => time).sort((a, b) => a.time - b.time);
+
 /**
  * The call of the timetable each call of the feed is, by the surest sign first:
- *   1. the trip_id, on the same day of service;
+ *   1. the trip_id, on the same day of service, the calls of a loop in order;
  * then, for a trip_id the timetable does not have (the two sources a version
  * apart) and a scheduled trip the feed does not have, on the same route:
  *   2. the time the trip starts, which both write next to the trip_id;
@@ -206,14 +274,28 @@ export function pairCalls(calls, { departures: entries, until }, runs, nowSecond
     taken.add(entry);
   };
 
+  const itself = (call, entry) =>
+    sameRun(call, entry, nowSeconds) && !(call.lastListed && apart(call, entry) >= LOOP_SECONDS);
+  /** The timed calls of each trip, one sent twice left out. */
+  const trips = [];
+  for (const call of timedCalls(calls)) {
+    const group = trips.find(([first]) => sameTrip(first, call));
+    if (!group) trips.push([call]);
+    else if (group.every(({ time }) => Math.abs(time - call.time) >= SAME_MINUTE_SECONDS)) {
+      group.push(call);
+    }
+  }
+  for (const group of trips) {
+    const own = entries
+      .filter((entry) => !taken.has(entry) && group.some((call) => itself(call, entry)))
+      .sort((a, b) => a.scheduled - b.scheduled);
+    for (const [call, entry] of pairInOrder(group.slice(0, MAX_CALLS), own, itself)) {
+      paired.set(call, entry);
+      taken.add(entry);
+    }
+  }
   for (const call of calls) {
-    if (!call.time && !call.skipped) continue;
-    pair(
-      call,
-      (entry) =>
-        sameRun(call, entry, nowSeconds) &&
-        !(call.lastListed && apart(call, entry) >= LOOP_SECONDS),
-    );
+    if (!call.time && call.skipped) pair(call, (entry) => itself(call, entry));
   }
 
   // What is left on both sides. The last stop of a trip is left out: its arrival is
@@ -230,7 +312,7 @@ export function pairCalls(calls, { departures: entries, until }, runs, nowSecond
   const alike = (call, entry) =>
     free.has(entry) &&
     call.route === entry.route &&
-    !contradict(call.startDate, entry.date) &&
+    sameDay(call, entry, nowSeconds) &&
     apart(call, entry) < SAME_START_SECONDS;
   const startOf = ({ startTime }) => minuteOfDay(startTime);
 
@@ -353,9 +435,9 @@ export function boardOf(feed, timetable, stop, nowSeconds) {
     return runKey({ tripId: call.tripId, date: dated?.startDate });
   };
   const followed = new Set();
-  for (const call of calls) {
+  for (const call of timedCalls(calls)) {
     const entry = paired.get(call);
-    if (call.cancelled || call.skipped || !call.time) continue;
+    if (call.cancelled || call.skipped) continue;
     // The end of the trip, or a stop to alight only: nobody boards there.
     if (entry ? !entry.boarding : call.lastListed) continue;
     if (call.time < nowSeconds - DEPARTED_GRACE_SECONDS) continue;
@@ -374,6 +456,7 @@ export function boardOf(feed, timetable, stop, nowSeconds) {
         : (known.has(call.tripId) && entry?.headsign) || onlyHeadsign(route),
       tripId: call.tripId,
       run: call.tripId ? run : undefined,
+      planned: entry?.scheduled,
       scheduled,
       time: call.time,
       delaySeconds: call.delay ?? (scheduled === undefined ? undefined : call.time - scheduled),
@@ -386,10 +469,15 @@ export function boardOf(feed, timetable, stop, nowSeconds) {
     const { tripId, route, headsign, scheduled } = entry;
     const run = runKey(entry);
     if (entry.cancelled || !entry.boarding || given.has(entry) || followed.has(run)) continue;
+    // Listed no more, the stop is behind the vehicle, unless the feed leaves out
+    // stops still ahead (`NETWORK.realtime.skipsStops`).
+    const passed = (run, nextScheduled) =>
+      !NETWORK.realtime?.skipsStops &&
+      scheduled <= nextScheduled &&
+      !calls.some((call) => sameTrip(call, run));
     const gone = feed.runs.some(
       ({ cancelled, nextScheduled, ...known }) =>
-        sameRun(known, entry, nowSeconds) &&
-        (cancelled || (scheduled <= nextScheduled && !calls.some((call) => sameTrip(call, known)))),
+        sameRun(known, entry, nowSeconds) && (cancelled || passed(known, nextScheduled)),
     );
     if (gone || seen.get(callKey(entry)) <= nowSeconds) continue;
     // Past its time by the same grace as a tracked one, then its next call.
@@ -399,6 +487,7 @@ export function boardOf(feed, timetable, stop, nowSeconds) {
       headsign,
       tripId,
       run,
+      planned: scheduled,
       scheduled,
       time: scheduled,
       delaySeconds: 0,
@@ -446,10 +535,11 @@ async function timetableFor(stop, clock) {
  *   `source`: 'schedule' for a stop the feed leaves out; `now` dates the
  *   countdowns (wall clock), `mono` ages the caches
  * @returns {Promise<{ departures: { route: string, headsign: string, tripId?: string,
- *   run?: string, scheduled?: number, time: number, minutes: number, gone: boolean,
+ *   run?: string, planned?: number, scheduled?: number, time: number, minutes: number, gone: boolean,
  *   delaySeconds?: number, realtime: boolean }[],
  *   incomplete: { en: string, fr: string } | null }>} `run` names the bus, the
- *   same whichever source gives it; `incomplete` says why the list may miss
+ *   same whichever source gives it, and `planned` which of its calls at the stop
+ *   this is (its time in the timetable); `incomplete` says why the list may miss
  *   departures
  */
 export async function fetchBoard(
@@ -477,9 +567,13 @@ export async function fetchBoard(
   const few = ahead.filter((entry) => isFor(stop, entry)).length < FEW_DEPARTURES;
   let missing = null;
   if (timetable.error || (cutShort && few)) missing = TIMETABLE_MISSING;
-  else if (ahead.length === 0 && !(await timetableCovers(until, clock))) {
-    missing = TIMETABLE_OUTDATED;
-  } else if (unknownRoutes > 0) missing = ROUTES_MISSING;
+  else {
+    const covered = ahead.length > 0 || (await timetableCovers(until, clock));
+    // Not known (null): the stop that tells could not be read.
+    if (covered === null) missing = TIMETABLE_MISSING;
+    else if (!covered) missing = TIMETABLE_OUTDATED;
+    else if (unknownRoutes > 0) missing = ROUTES_MISSING;
+  }
   if (missing && departures.length === 0) {
     throw new RealtimeApiError(`Stop ${stopPlatformId(stop)}: ${missing.nothing.en}`, {
       userMessage: missing.nothing,

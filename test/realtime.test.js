@@ -392,3 +392,7 @@ test('the feed is never read again under 30 s, the minimum interval included', a
   await getTripUpdates(fast, { now: NOW_MS + 30_000, mono: 30_000 });
   assert.equal(calls.length, 2);
 });
+
+test('the feed is never read sooner than the network rebuilds it', () => {
+  assert.equal(FEED_REBUILD_MS, NETWORK.realtime.rebuildMs);
+});

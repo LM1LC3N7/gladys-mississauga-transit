@@ -67,7 +67,7 @@ function routes(extra = {}) {
   return {
     [TRIP_UPDATES]: tripFeed(Math.floor(Date.now() / 1000)),
     [ALERTS]: alertsFeed([]),
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5, ...express }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5.5, ...express }]),
     ...extra,
   };
 }
@@ -288,7 +288,7 @@ test('an Express platform reads the real time, its filter on the route', async (
     '/v5/stoptimes': stopTimesPayload(Date.now(), [
       { minutes: 4, ...express, tripId: 'V1' },
       { minutes: 9, stopId: '1406', routeId: '107', shortName: '107' },
-      { minutes: 34, ...express, tripId: 'V3' },
+      { minutes: 34.5, ...express, tripId: 'V3' },
     ]),
     [TRIP_UPDATES]: encodeFeed({
       timestamp: now,
@@ -403,7 +403,7 @@ test('the real time needs no key, is read every minute, and cannot be turned off
 });
 
 test('search_stops lists the codes with the directions of their routes', async () => {
-  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]) });
   const message = await ACTIONS.search_stops(createFakeGladys(), {
     fields: { query: 'city centre transit terminal platform d' },
     config,
