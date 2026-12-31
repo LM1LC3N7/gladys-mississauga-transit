@@ -349,8 +349,23 @@ function retryAfter({ error, failures }) {
   return TIMETABLE_RETRY_MS * 2 ** (failures - 1);
 }
 
+/**
+ * Whether a stop leaves the end of a pause to another one. Whoever asks first pauses
+ * Transitous again when it is refused, for longer each time: after a failure of
+ * everything, a stop refused for good and first in the list would keep the others
+ * waiting for hours. The one refused the least goes first.
+ * @param {{ failures: number }} entry
+ */
+function letsOthersGo(entry, mono) {
+  return [...timetables.values()].some(
+    ({ error, failures, attempt }) =>
+      error?.paused && failures < entry.failures && mono - attempt < TIMETABLE_REFRESH_MS,
+  );
+}
+
 /** Whether a timetable is to be read (again) now. */
 function due(entry, nowSeconds, mono) {
+  if (letsOthersGo(entry, mono)) return false;
   const sinceAttempt = mono - entry.attempt;
   // Monotonic age; a negative one is stale.
   if (sinceAttempt < 0 || sinceAttempt >= TIMETABLE_REFRESH_MS) return true;

@@ -349,7 +349,9 @@ function readTripProperties(reader) {
  * timetable time of the first stop it lists: the next stop, for a feed that drops
  * the stops behind the vehicle. The trip descriptor may come after the stop time
  * updates on the wire (protobuf does not order fields), so the matching updates
- * are collected first and paired with the trip at the end.
+ * are collected first and paired with the trip at the end. A stop listed twice in a
+ * row (`stop_sequence` too) is one stay: some feeds (Guelph) give the arrival, then the
+ * departure, of the stops where a bus waits for its time.
  */
 function readTripUpdate(reader, stopIds) {
   let trip;
@@ -376,7 +378,20 @@ function readTripUpdate(reader, stopIds) {
       }
       if (nextScheduled === undefined) nextScheduled = scheduledTimeOf(message);
       if (stopId !== undefined && stopIds.has(stopId)) {
-        updates.push(readStopTimeUpdate(message));
+        const update = readStopTimeUpdate(message);
+        const before = updates.at(-1);
+        const leaves = update.departure?.time ? update.departure : update.arrival;
+        if (
+          before?.stopId === update.stopId &&
+          update.stopSequence - before.stopSequence <= 1 &&
+          before.scheduleRelationship === update.scheduleRelationship &&
+          leaves?.time
+        ) {
+          before.stopSequence = update.stopSequence;
+          before.departure = leaves;
+        } else {
+          updates.push(update);
+        }
       }
       return true;
     }

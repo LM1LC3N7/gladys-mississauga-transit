@@ -854,7 +854,7 @@
   {
     "name": "what the feed said is not remembered",
     "file": "src/api/board.js",
-    "from": "if (call.time) seen.set(callKey(entry), call.time);",
+    "from": "for (const [key, time] of latest) seen.set(key, time);",
     "to": ""
   },
   {
@@ -1750,5 +1750,83 @@
     "name": "no credit with the status",
     "from": "      normal: line.status === 'normal',\n      ...creditOf(config.language),\n",
     "to": "      normal: line.status === 'normal',\n"
+  },
+  {
+    "file": "src/api/transitous.js",
+    "name": "a refused stop goes before those the pause held back",
+    "from": "  if (letsOthersGo(entry, mono)) return false;\n",
+    "to": ""
+  },
+  {
+    "file": "src/api/transitous.js",
+    "name": "a refused stop yields to the ones refused as often",
+    "from": "failures < entry.failures",
+    "to": "failures <= entry.failures"
+  },
+  {
+    "file": "src/api/transitous.js",
+    "name": "a refused stop yields to any other, held back or not",
+    "from": "error?.paused && failures",
+    "to": "failures"
+  },
+  {
+    "file": "src/api/transitous.js",
+    "name": "a stop not asked any more keeps the others waiting",
+    "from": " && mono - attempt < TIMETABLE_REFRESH_MS,\n  );\n}\n\n/** Whether a timetable is to",
+    "to": ",\n  );\n}\n\n/** Whether a timetable is to"
+  },
+  {
+    "file": "src/api/board.js",
+    "name": "the soonest update of a trip without its planned time",
+    "from": "if (own.length === 1) {",
+    "to": "if (false) {"
+  },
+  {
+    "file": "src/api/board.js",
+    "name": "the two passages of a loop taken for one",
+    "from": "if (own.length === 1) {",
+    "to": "if (own.length >= 1) {"
+  },
+  {
+    "file": "src/api/board.js",
+    "name": "the arrival of a loop taken for its passage",
+    "from": "if (itself(call, own[0])) paired",
+    "to": "paired"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "a stop listed twice in a row not merged",
+    "from": "before?.stopId === update.stopId &&",
+    "to": "false &&"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "a loop taken for a bus that waits",
+    "from": "update.stopSequence - before.stopSequence <= 1",
+    "to": "true"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "a skipped entry merged with its twin",
+    "from": "before.scheduleRelationship === update.scheduleRelationship",
+    "to": "true"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "an entry without a time merged",
+    "from": " &&\n          leaves?.time\n",
+    "to": "\n"
+  },
+  {
+    "file": "src/api/board.js",
+    "name": "the last update read, not the last to go by, remembered",
+    "from": "Math.max(call.time, latest.get(key) ?? 0)",
+    "to": "call.time"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "the stop before taken for the same stay",
+    "from": "before?.stopId === update.stopId &&",
+    "to": "before &&"
   }
 ]

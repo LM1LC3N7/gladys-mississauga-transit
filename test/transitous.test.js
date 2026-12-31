@@ -205,7 +205,10 @@ function everyStop(codes, answer) {
   let minute = 0;
   const calls = stubFetch({ '/v5/stoptimes': (url) => answer(url, minute) });
   setHttpClock({ monotonic: () => 1_000_000 + minute * MINUTE });
-  const stopOf = (url) => gtfsId(new URL(url).searchParams.get('stopId'));
+  const stopOf = (url) => {
+    const id = gtfsId(new URL(url).searchParams.get('stopId'));
+    return codes.find((code) => stopByCode(code).ids.includes(id));
+  };
   return {
     /** @returns {Promise<{ known: string[], asked: string[] }>} */
     async at(next) {
@@ -241,6 +244,45 @@ test('a stop refused each time leaves their timetable to the others', async () =
   }
   // 5 minutes after the first time, then 10, 20, and every half hour.
   assert.deepEqual(asked, [5, 15, 35, 65, 95, 125]);
+});
+
+test('after a failure of everything, the stops refused for good go last', async () => {
+  // Two of them, first in the list; a short refresh interval, and a long one.
+  const refused = ['1402', '1403'].flatMap((code) => stopByCode(code).ids);
+  for (const step of [5, 10]) {
+    clearTransitousCache();
+    clearPauses();
+    const stops = everyStop(['1402', '1403', '0477', '0001'], (url, minute) =>
+      (minute >= 100 && minute < 340) || refused.some((id) => url.includes(`_${id}&`))
+        ? down
+        : stopTimesPayload(NOW, [{ minutes: 2000 }]),
+    );
+    const lost = [];
+    const asked = new Set();
+    for (let minute = 0; minute <= 900; minute += step) {
+      const read = await stops.at(minute);
+      // Those known before the failure stay known for 6 hours.
+      if (minute >= 100 && read.known.join() !== '0477,0001') lost.push(minute);
+      if (minute >= 600) read.asked.forEach((code) => asked.add(code));
+    }
+    assert.deepEqual(lost, [], `every ${step} min`);
+    // The refused ones are still asked, after the others.
+    assert.ok(asked.has('1402') && asked.has('1403'), [...asked].join());
+  }
+});
+
+test('a stop nobody asks about any more keeps no other waiting', async () => {
+  const codes = ['1402', '1403'];
+  const stops = everyStop(codes, () => down);
+  // 1402 is refused, 1403 held back by the pause, then removed.
+  assert.deepEqual((await stops.at(0)).asked, ['1402']);
+  codes.pop();
+  const asked = [];
+  for (let minute = 1; minute <= 40; minute += 1) {
+    if ((await stops.at(minute)).asked.length > 0) asked.push(minute);
+  }
+  // Half an hour lost, once.
+  assert.deepEqual(asked, [30, 40]);
 });
 
 test('a stop answered at last starts again from 5 minutes', async () => {
@@ -410,7 +452,7 @@ test('a station whose platforms have the departures is asked with the stops arou
   assert.deepEqual((await timetableOf('1402', at(0))).departures, []);
   assert.equal(calls.length, 1, 'a plain stop without departures has none');
   clearTransitousCache();
-  stop.ids = ['1402', '1403'];
+  stop.ids = [...ids, ...stopByCode('1403').ids];
   const { departures } = await timetableOf('1402', at(0));
   assert.deepEqual(
     departures.map(({ tripId }) => tripId),
@@ -426,10 +468,11 @@ test('a station whose platforms have the departures is asked with the stops arou
 
 test('the timetable covers today when any stop has departures ahead', async () => {
   const until = NOW / 1000 + 999 * 60;
+  const [landmarkId] = stopByCode(NETWORK.timetableLandmark).ids;
   const empty = stopTimesPayload(NOW, []);
-  let landmark = stopTimesPayload(NOW, [{ minutes: 30, stopId: NETWORK.timetableLandmark }]);
+  let landmark = stopTimesPayload(NOW, [{ minutes: 30, stopId: landmarkId }]);
   const calls = stubFetch({
-    [`_${NETWORK.timetableLandmark}&`]: () => landmark,
+    [`_${landmarkId}&`]: () => landmark,
     '/v5/stoptimes': empty,
   });
   await timetableOf('0001', at(0));
@@ -439,8 +482,8 @@ test('the timetable covers today when any stop has departures ahead', async () =
   assert.equal(await timetableCovers(until, at(29)), true);
   clearTransitousCache();
   landmark = stopTimesPayload(NOW, [
-    { minutes: -5, stopId: NETWORK.timetableLandmark },
-    { minutes: 1000, stopId: NETWORK.timetableLandmark },
+    { minutes: -5, stopId: landmarkId },
+    { minutes: 1000, stopId: landmarkId },
   ]);
   assert.equal(await timetableCovers(until, at(0)), false);
   // The landmark could not be read: nobody knows.
@@ -579,4 +622,13 @@ test('the stop description ages on the monotonic clock, never on the wall clock'
   assert.equal(calls.length, 2);
   await describeStop('1402', { mono: 4_000_000 + 2000 });
   assert.equal(calls.length, 2);
+});
+
+test('a stop that has departures ahead vouches for the timetable: no other one is asked', async () => {
+  const calls = stubFetch({
+    '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 30, stopId: '0477' }]),
+  });
+  await timetableOf('0477', at(0));
+  assert.equal(await timetableCovers(NOW / 1000 + 3600, at(1)), true);
+  assert.equal(calls.length, 1);
 });

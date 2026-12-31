@@ -147,6 +147,7 @@ cards.
   dated on the wall clock; bodies are read up to 8 MB (errors 64 KB). Requests
   that fail together count once. All the stops share the pause of Transitous: a read it
   held back is made as soon as it ends, a stop refused waits 5, 10, 20 then 30 minutes
+  and lets those refused less often go first
   (`retryAfter` in `src/api/transitous.js`), so that it does not use up every end of it.
 
 ## The board of a stop (`src/api/board.js`)

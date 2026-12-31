@@ -81,8 +81,19 @@ google_transit.zip`): no form, no copy needed.
   "Tracked live (yes/no)". The same for scenes on the minutes of a stop device.
 - **A feed older than 10 minutes is refused** (v0.1.2 only logged it). Not measured at
   night yet: if MiWay freezes its feed when few buses run, raise
-  `NETWORK.realtime.deadFeedSeconds`. The `start_date` of the trips of after midnight is
-  not measured either: both readings are handled.
+  `NETWORK.realtime.deadFeedSeconds`.
+- **`start_date` is the day of service** (measured on 2026-12-30 from 23:20 UTC: 11 trips
+  starting at 24:00 or later, "26:15" dated the 30th). The calendar day is handled too.
+- **The stop Transitous refused the least goes first at the end of a pause**
+  (`letsOthersGo`, src/api/transitous.js): after a failure of Transitous of 20 minutes or
+  more, a stop refused for good, first in the list, took the end of every pause and left
+  the others without a timetable. Simulated over 36 hours with 1 to 3 such stops, failures
+  of 20 to 240 minutes: 0 minutes lost.
+- **A trip sent in two updates, minutes apart**, keeps its planned time and direction on
+  both (`pairCalls`, src/api/board.js), and is remembered until the later one has gone by.
+- **A stop listed twice in a row in one update** (arrival, then departure, of a stop where
+  the bus waits; 2 trips in 2,671 at MiWay, every timing point at Guelph) is one passage,
+  at the time the bus leaves (`readTripUpdate`, src/api/gtfsRealtime.js).
 - **Direction not compared** when pairing: five of the seven networks read on
   2026-12-30 number it their own way in the feed.
 
@@ -101,7 +112,8 @@ google_transit.zip`): no form, no copy needed.
   day (400 departures are 20 hours).
 - A loop when the timetable does not answer: the scene starts for the first passage only
   (nothing tells the second one from a late first one).
-- After a long failure of Transitous (10 hours), its pause may last up to 6 hours more:
+- After a long failure of Transitous (10 hours), its pause may last up to 6 hours more
+  (after a restart during a failure of an hour, up to an hour and a quarter more):
   the stops show the tracked buses only, "(incomplete list)".
 - A feed that dates the trips of after midnight by the calendar, without a start time: a
   cancellation of the night after, sent a day ahead, would hide the bus of tonight.
@@ -123,7 +135,8 @@ google_transit.zip`): no form, no copy needed.
   sixth, on the length check of the padding, was equivalent and dropped:
   `padStart` never shortens). Run them again after a change of a guard.
   The 245 of 2026-12-30 (those of gladys-st-louis-transit for the shared files, and
-  those of the board, the timetable and the scenes) were all killed that day.
+  those of the board, the timetable and the scenes) were all killed that day. The
+  board, the decoder and the timetable again on 2026-12-31, with thirteen new ones.
 - Check a route-wide MiWay alert with effect NO_SERVICE / REDUCED_SERVICE
   when one comes (only stop-level and OTHER_EFFECT alerts were live on
   2026-12-09).

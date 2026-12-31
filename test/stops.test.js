@@ -55,10 +55,8 @@ test('a route id of the feed is looked up in the table only', () => {
 });
 
 test('what a sister network says of its routes', (t) => {
-  t.after(() => {
-    delete NETWORK.routeLabel;
-    delete NETWORK.keepRouteZeros;
-  });
+  const own = { routeLabel: NETWORK.routeLabel, keepRouteZeros: NETWORK.keepRouteZeros };
+  t.after(() => Object.assign(NETWORK, own));
   // Hamilton, Guelph: the table of the day first, then the one shipped.
   NETWORK.routeLabel = (id) => (id === '5829' ? '10' : null);
   assert.deepEqual(['5829', '17', 'nope'].map(routeLabel), ['10', '17', null]);

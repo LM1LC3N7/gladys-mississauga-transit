@@ -81,7 +81,7 @@ afterEach(async () => {
 });
 
 test('a 503 pauses its source for a minute, doubling, at most 6 hours', async () => {
-  const calls = stubFetch({ '/TripUpdates': { status: 503, body: 'down' } });
+  const calls = stubFetch({ [TRIPS]: { status: 503, body: 'down' } });
   const response = await request(TRIPS);
   assert.equal(response.status, 503);
   assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS);
@@ -100,8 +100,8 @@ test('a 503 pauses its source for a minute, doubling, at most 6 hours', async ()
 
 test('a pause stops only its own source: the alerts still answer', async () => {
   const calls = stubFetch({
-    '/TripUpdates': { status: 429, body: '' },
-    '/Alerts.pb': new Uint8Array(0),
+    [TRIPS]: { status: 429, body: '' },
+    [ALERTS]: new Uint8Array(0),
   });
   await request(TRIPS);
   await assert.rejects(request(TRIPS), SourcePausedError);
@@ -113,7 +113,7 @@ test('a pause stops only its own source: the alerts still answer', async () => {
 
 test('Retry-After is kept: seconds, or a date read against the server Date', async () => {
   stubFetch({
-    '/TripUpdates': { status: 429, body: '', headers: { 'Retry-After': '900' } },
+    [TRIPS]: { status: 429, body: '', headers: { 'Retry-After': '900' } },
   });
   await request(TRIPS);
   assert.equal(pausedFor(TRIPS), 900_000);
@@ -144,7 +144,7 @@ test('Retry-After is kept: seconds, or a date read against the server Date', asy
 });
 
 test('a short Retry-After never shortens the growing pause', async () => {
-  stubFetch({ '/TripUpdates': { status: 503, body: '', headers: { 'Retry-After': '1' } } });
+  stubFetch({ [TRIPS]: { status: 503, body: '', headers: { 'Retry-After': '1' } } });
   await request(TRIPS);
   assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS);
 });
@@ -173,13 +173,13 @@ test('no answer pauses too; an answer lifts the pause and its count', async () =
 });
 
 test('a 404 does not pause: it is not the server struggling', async () => {
-  stubFetch({ '/TripUpdates': { status: 404, body: '' } });
+  stubFetch({ [TRIPS]: { status: 404, body: '' } });
   await request(TRIPS);
   assert.equal(pausedFor(TRIPS), 0);
 });
 
 test('the wall clock jumping neither lifts nor stretches a pause', async () => {
-  stubFetch({ '/TripUpdates': { status: 503, body: '' } });
+  stubFetch({ [TRIPS]: { status: 503, body: '' } });
   await request(TRIPS);
   clock.wall += 24 * 3600_000;
   assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS);
@@ -188,7 +188,7 @@ test('the wall clock jumping neither lifts nor stretches a pause', async () => {
 });
 
 test('a paused feed tells the user when the next try is, and sends nothing', async () => {
-  const calls = stubFetch({ '/TripUpdates': { status: 503, body: '<html>busy</html>' } });
+  const calls = stubFetch({ [TRIPS]: { status: 503, body: '<html>busy</html>' } });
   const config = normalizeConfig({ stops: '1402' });
   await assert.rejects(getTripUpdates(config, { fresh: true }), RealtimeApiError);
   await assert.rejects(getTripUpdates(config, { fresh: true }), (err) => {
@@ -223,7 +223,7 @@ test('a body bigger than the bound is refused, announced or streamed', async () 
 });
 
 test('an oversized feed is refused, not decoded', async () => {
-  stubFetch({ '/TripUpdates': new Uint8Array(MAX_BODY_BYTES + 10) });
+  stubFetch({ [TRIPS]: new Uint8Array(MAX_BODY_BYTES + 10) });
   await assert.rejects(
     getTripUpdates(normalizeConfig({ stops: '1402' }), { fresh: true }),
     ResponseTooLargeError,
@@ -244,7 +244,7 @@ async function dataDir(t) {
 /** A stub whose answer the test changes, without clearing the pauses. */
 function switchable(first) {
   const state = { answer: first };
-  const calls = stubFetch({ '/TripUpdates': () => state.answer });
+  const calls = stubFetch({ [TRIPS]: () => state.answer });
   return { state, calls };
 }
 
@@ -314,7 +314,7 @@ test('403, a web page in octet-stream and a redirect loop count as gone too, in 
 
   // A redirect loop: MAX_REDIRECTS hops followed, then gone.
   clearPauses();
-  state.answer = { status: 302, body: '', headers: { Location: '/TripUpdates/again.pb' } };
+  state.answer = { status: 302, body: '', headers: { Location: `${TRIPS}?again` } };
   await goneRead(config);
   assert.equal(calls.length, 3 + 1 + MAX_REDIRECTS);
   assert.ok(calls.slice(3).every((call) => call.url.startsWith('https://')));
@@ -379,10 +379,10 @@ test('a gone pause survives a restart with its count: the next one keeps growing
   await loadPauses();
   assert.equal(pausedFor(TRIPS), 60 * MIN);
   clock.advance(60 * MIN);
-  stubFetch({ '/TripUpdates': 'ok' });
+  stubFetch({ [TRIPS]: 'ok' });
   await readBody(await request(TRIPS));
   restoreFetch();
-  stubFetch({ '/TripUpdates': { status: 503, body: '' } });
+  stubFetch({ [TRIPS]: { status: 503, body: '' } });
   await request(TRIPS);
   assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS);
 });
@@ -453,7 +453,7 @@ test('a feed served after a gone pause lifts it and its count, restarted or not'
 test('a pause survives a restart, dated on the wall clock', async (t) => {
   const dir = await dataDir(t);
   await loadPauses();
-  stubFetch({ '/TripUpdates': { status: 429, body: '', headers: { 'Retry-After': '600' } } });
+  stubFetch({ [TRIPS]: { status: 429, body: '', headers: { 'Retry-After': '600' } } });
   await request(TRIPS);
   await stopPauses();
   const saved = JSON.parse(await readFile(join(dir, 'pauses.json'), 'utf8'));
@@ -572,7 +572,7 @@ test('a save that cannot be written is only logged; stop never waits without end
   // The file is a folder: the rename fails.
   await mkdir(join(dir, 'pauses.json'));
   await loadPauses();
-  stubFetch({ '/TripUpdates': { status: 503, body: '' } });
+  stubFetch({ [TRIPS]: { status: 503, body: '' } });
   await request(TRIPS);
   const started = performance.now();
   await stopPauses(200);
@@ -614,7 +614,7 @@ test('a body that breaks off pauses its source, growing, although its headers ca
   }
   // A body read whole forgets the count.
   clock.advance(2 * PAUSE_MIN_MS);
-  stubFetch({ '/TripUpdates': 'ok' });
+  stubFetch({ [TRIPS]: 'ok' });
   await readBody(await request(TRIPS));
   restoreFetch();
   globalThis.fetch = async () =>
@@ -634,7 +634,7 @@ test('a body that breaks off pauses its source, growing, although its headers ca
 });
 
 test('an oversized body is not a failure of the source: no pause', async () => {
-  stubFetch({ '/TripUpdates': new Uint8Array(32) });
+  stubFetch({ [TRIPS]: new Uint8Array(32) });
   await assert.rejects(readBody(await request(TRIPS), 8), ResponseTooLargeError);
   assert.equal(pausedFor(TRIPS), 0);
 });

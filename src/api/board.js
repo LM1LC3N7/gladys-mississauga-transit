@@ -251,7 +251,8 @@ const timedCalls = (calls) => calls.filter(({ time }) => time).sort((a, b) => a.
  *   2. the time the trip starts, which both write next to the trip_id;
  *   3. the planned time, when the feed gives the delay;
  *   4. the nearest time, when nothing better can be compared.
- * One to one: two buses are never taken for the same scheduled one. The
+ * One to one: two buses are never taken for the same scheduled one (two updates of one
+ * trip may be). The
  * direction is no sign: five feeds of seven number it their own way (2026-12-30).
  *
  * @param {object[]} calls `callsAt`
@@ -292,6 +293,11 @@ export function pairCalls(calls, { departures: entries, until }, runs, nowSecond
     for (const [call, entry] of pairInOrder(group.slice(0, MAX_CALLS), own, itself)) {
       paired.set(call, entry);
       taken.add(entry);
+    }
+    // One passage only, and several calls: a trip sent in two updates, a few minutes
+    // apart. Each is that passage, the soonest (the one shown) included.
+    if (own.length === 1) {
+      for (const call of group) if (itself(call, own[0])) paired.set(call, own[0]);
     }
   }
   for (const call of calls) {
@@ -377,9 +383,13 @@ function remember(stop, paired, nowSeconds) {
   for (const [key, time] of seen) {
     if (time < nowSeconds - KEEP_SEEN_SECONDS) seen.delete(key);
   }
+  // Of a trip sent in two updates, the last to go by.
+  const latest = new Map();
   for (const [call, entry] of paired) {
-    if (call.time) seen.set(callKey(entry), call.time);
+    const key = callKey(entry);
+    if (call.time) latest.set(key, Math.max(call.time, latest.get(key) ?? 0));
   }
+  for (const [key, time] of latest) seen.set(key, time);
   return seen;
 }
 

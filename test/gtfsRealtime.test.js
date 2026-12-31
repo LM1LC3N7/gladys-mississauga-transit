@@ -484,3 +484,31 @@ test('a delay counted from the wrong day is put back on the right one', () => {
   );
   assert.equal(runs[0].nextScheduled, NOW + 510);
 });
+
+test('a stop listed twice in a row is one stay, two stops in a row are two', () => {
+  const feed = encodeFeed({
+    entities: [
+      {
+        tripUpdate: {
+          trip: { tripId: 'A' },
+          stopTimeUpdates: [
+            { stopId: '9', stopSequence: 1, arrival: { time: 100 }, departure: { time: 110 } },
+            { stopId: '9', stopSequence: 2, arrival: { time: 400 } },
+            { stopId: '2', stopSequence: 3, departure: { time: 500 } },
+          ],
+        },
+      },
+    ],
+  });
+  assert.deepEqual(
+    decodeTripUpdates(feed, ['9', '2']).stopTimes.map(({ stopId, arrival, departure }) => [
+      stopId,
+      arrival?.time,
+      departure.time,
+    ]),
+    [
+      ['9', 100, 400],
+      ['2', undefined, 500],
+    ],
+  );
+});

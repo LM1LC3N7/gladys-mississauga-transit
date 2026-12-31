@@ -204,8 +204,9 @@ test('get_next_departures: "none" is an answer, "unknown" a failure', async () =
 });
 
 test('the credit a licence asks for goes with the outputs of the actions', async (t) => {
+  const { attributionShort } = NETWORK;
   t.after(() => {
-    delete NETWORK.attributionShort;
+    NETWORK.attributionShort = attributionShort;
   });
   // Guelph.
   NETWORK.attributionShort = { en: 'Data: the City', fr: 'Données : la Ville' };

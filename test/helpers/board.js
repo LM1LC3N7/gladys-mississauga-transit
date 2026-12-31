@@ -9,6 +9,7 @@
 
 import { clearBoardMemory, fetchBoard } from '../../src/api/board.js';
 import { clearRealtimeCache } from '../../src/api/realtime.js';
+import { stopByCode } from '../../src/api/stops.js';
 import { clearTransitousCache } from '../../src/api/transitous.js';
 import { normalizeConfig } from '../../src/config.js';
 import { NETWORK } from '../../src/network.js';
@@ -21,12 +22,14 @@ export const NOW = NOW_MS / 1000;
 export const TODAY = '20261011';
 export const YESTERDAY = '20261010';
 export const STOP = '1402';
+/** Its stop_id: another number on some networks (Hamilton). */
+export const STOP_ID = stopByCode(STOP).ids[0];
 export const FEED = new URL(NETWORK.realtime.tripUpdatesUrl).pathname;
 export const TIMETABLE = '/v5/stoptimes';
 export const config = normalizeConfig({ stops: STOP });
 
 /** A stop update of the feed, `minutes` from NOW; `delay` in minutes, if any. */
-export const call = (minutes, { stopId = STOP, delay, ...rest } = {}) => ({
+export const call = (minutes, { stopId = STOP_ID, delay, ...rest } = {}) => ({
   stopId,
   departure: { time: NOW + minutes * 60, delay: delay === undefined ? undefined : delay * 60 },
   ...rest,

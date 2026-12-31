@@ -27,6 +27,7 @@ import {
   NOW,
   NOW_MS,
   STOP,
+  STOP_ID,
   TIMETABLE,
   TODAY,
   trip,
@@ -131,18 +132,18 @@ test('the direction: the feed’s, the trip’s, else the only one of the route'
   const headsigns = async (entities, timetable) =>
     (await boardAt(entities, timetable)).departures.map(({ headsign }) => headsign);
   const timetable = [
-    { minutes: 10, tripId: 'A', headsign: '17 N Hurontario To Port Credit' },
-    { minutes: 400, tripId: 'Z', headsign: '17 N Hurontario To Port Credit' },
+    { minutes: 10, tripId: 'A', headsign: '17 Port Credit' },
+    { minutes: 400, tripId: 'Z', headsign: '17 Port Credit' },
   ];
   assert.deepEqual(await headsigns([trip('A', [call(9)])], timetable), [
-    'Port Credit (N)',
-    'Port Credit (N)',
+    'Port Credit',
+    'Port Credit',
   ]);
-  const own = { properties: { tripHeadsign: '17 S Hurontario To Garage' } };
-  assert.equal((await headsigns([trip('A', [call(9)], own)], timetable))[0], 'Garage (S)');
+  const own = { properties: { tripHeadsign: '17 Garage' } };
+  assert.equal((await headsigns([trip('A', [call(9)], own)], timetable))[0], 'Garage');
   // A trip nobody knows, on a route that goes one way, then two.
   const unknown = [trip('new', [call(200)])];
-  assert.equal((await headsigns(unknown, timetable))[1], 'Port Credit (N)');
+  assert.equal((await headsigns(unknown, timetable))[1], 'Port Credit');
   timetable.push({ minutes: 500, tripId: 'Y', headsign: 'Somewhere else' });
   assert.equal((await headsigns(unknown, timetable))[1], '');
   // Taken for a scheduled bus by its time only, it does not take its direction.
@@ -179,7 +180,7 @@ test('a skipped stop is no departure; one without data keeps its scheduled time'
   const at = async (scheduleRelationship) =>
     lines(
       await boardAt(
-        [trip('A', [{ stopId: STOP, scheduleRelationship }])],
+        [trip('A', [{ stopId: STOP_ID, scheduleRelationship }])],
         [{ minutes: 2, tripId: 'A' }],
       ),
     );
@@ -290,14 +291,16 @@ test('a bus the feed follows past the stop has gone by; before it, it is to come
   // Late, at a stop planned before this one.
   assert.deepEqual(await at(5, 4), ['A ~2']);
   // Listed here without a time: not gone.
-  const listed = [trip('A', [{ stopId: STOP }, call(5, { stopId: '999' })])];
+  const listed = [trip('A', [{ stopId: STOP_ID }, call(5, { stopId: '999' })])];
   assert.deepEqual(lines(await boardAt(listed, timetable)), ['A ~2']);
 });
 
 test('a feed that leaves out stops still ahead hides no bus', async (t) => {
+  const { skipsStops } = NETWORK.realtime;
   t.after(() => {
-    delete NETWORK.realtime.skipsStops;
+    NETWORK.realtime.skipsStops = skipsStops;
   });
+  NETWORK.realtime.skipsStops = false;
   // Barrie: late, next listed at a stop after this one, without a delay.
   const late = [trip('A', [call(12, { stopId: '999' })])];
   const timetable = [{ minutes: 2, tripId: 'A' }];
@@ -310,9 +313,11 @@ test('a feed that leaves out stops still ahead hides no bus', async (t) => {
 });
 
 test('the route of a trip sent without it, when the network can find it', async (t) => {
+  const { routeId: own } = NETWORK.realtime;
   t.after(() => {
-    delete NETWORK.realtime.routeId;
+    NETWORK.realtime.routeId = own;
   });
+  NETWORK.realtime.routeId = undefined;
   const nameless = [trip('A', [call(5)], { routeId: undefined })];
   assert.equal((await boardAt(nameless, [])).departures[0].route, '');
   // Hamilton, Guelph: the trips of the day.
@@ -405,6 +410,93 @@ test('a loop: each call is its own, however late the bus', async () => {
   assert.deepEqual(await planned(call(15), twin, call(40)), [[15, 0]]);
   await boardAt([trip('A', [call(1), call(1.4)])], timetable);
   assert.deepEqual(lines(await boardAt([], timetable, { at: 150 })), ['A ~22', 'Z ~297']);
+});
+
+test('a trip sent in two updates, minutes apart, keeps its planned time and its direction', async () => {
+  const timetable = [
+    { minutes: 11, tripId: 'A', headsign: 'North' },
+    { minutes: 30, tripId: 'B', headsign: 'South' },
+  ];
+  const twice = [trip('A', [call(9)]), trip('A', [call(12)])];
+  for (const feed of [twice, twice.toReversed()]) {
+    forget();
+    const board = await boardAt(feed, timetable);
+    assert.deepEqual(lines(board), ['A 9', 'B ~30']);
+    const [bus] = board.departures;
+    assert.deepEqual([bus.headsign, bus.delaySeconds, bus.planned], ['North', -120, NOW + 660]);
+  }
+  // Nobody boards there, whichever update tells it.
+  forget();
+  const alight = [{ minutes: 11, tripId: 'A', pickupType: 'NOT_ALLOWED' }, timetable[1]];
+  assert.deepEqual(lines(await boardAt(twice, alight)), ['B ~30']);
+  // Its arrival back at the end of a loop is not that passage.
+  forget();
+  const loop = [trip('A', [call(12), call(50)], { endsHere: true })];
+  await boardAt(loop, timetable);
+  assert.deepEqual(lines(await boardAt([], timetable, { at: 780 })), ['B ~17']);
+  // Nor is it a departure, once that passage is behind.
+  forget();
+  assert.deepEqual(lines(await boardAt(loop, timetable, { at: 780 })), ['B ~17']);
+  // Lost by the feed between its two updates: the later one is still to come.
+  for (const feed of [twice, twice.toReversed()]) {
+    forget();
+    await boardAt(feed, [{ minutes: 11.5, tripId: 'A' }], { at: 600 });
+    assert.deepEqual(lines(await boardAt([], [{ minutes: 11.5, tripId: 'A' }], { at: 630 })), [
+      'A ~1',
+    ]);
+  }
+});
+
+test('a third update of a trip the timetable has hides no other bus', async () => {
+  const timetable = [
+    { minutes: 10, tripId: 'A' },
+    { minutes: 40, tripId: 'A' },
+    { minutes: 44, tripId: 'C' },
+  ];
+  const feed = [trip('A', [call(10)]), trip('A', [call(40)]), trip('A', [call(43.5)])];
+  assert.deepEqual(lines(await boardAt(feed, timetable)), ['A 10', 'C ~44']);
+});
+
+test('a bus that waits at the stop, its arrival then its departure listed: when it leaves', async () => {
+  // Guelph: 19:19 then 19:25 at the station.
+  const waits = [
+    trip('A', [
+      call(1, { stopSequence: 26 }),
+      call(6.5, { stopSequence: 27 }),
+      call(20, { stopId: '999', stopSequence: 28 }),
+    ]),
+  ];
+  const { departures } = await boardAt(waits, [{ minutes: 6.5, tripId: 'A' }]);
+  assert.equal(departures.length, 1);
+  assert.deepEqual([departures[0].minutes, departures[0].delaySeconds], [6, 0]);
+  // Gone from the feed once arrived: it has not left.
+  await boardAt(waits, [{ minutes: 6.5, tripId: 'A' }], { at: 90 });
+  assert.deepEqual(lines(await boardAt([], [{ minutes: 6.5, tripId: 'A' }], { at: 120 })), [
+    'A ~4',
+  ]);
+  // Another stop between the two: a loop, two passages.
+  forget();
+  const loop = [
+    trip('A', [
+      call(1, { stopSequence: 1 }),
+      call(3, { stopId: '999', stopSequence: 2 }),
+      call(6.5, { stopSequence: 3 }),
+    ]),
+  ];
+  assert.deepEqual(lines(await boardAt(loop, [{ minutes: 1, tripId: 'A' }])), ['A 1']);
+  // One of the two skipped: they stay apart.
+  forget();
+  const skipped = [
+    trip('A', [
+      call(1, { stopSequence: 1 }),
+      call(6.5, { stopSequence: 2, scheduleRelationship: 1 }),
+    ]),
+  ];
+  assert.deepEqual(lines(await boardAt(skipped, [])), ['A 1']);
+  // The second one without a time: the first one's stays.
+  forget();
+  const untimed = [trip('A', [call(1, { stopSequence: 1 }), { stopId: STOP_ID, stopSequence: 2 }])];
+  assert.deepEqual(lines(await boardAt(untimed, [])), ['A 1']);
 });
 
 // --- One bus under two trip ids ----------------------------------------------------
@@ -532,7 +624,7 @@ test('a trip due after the last departure read is no stranger', () => {
     ];
     const stopTimes = [
       {
-        stopId: STOP,
+        stopId: STOP_ID,
         routeId: '17',
         tripId: 'P2',
         startDate: TODAY,
@@ -605,9 +697,10 @@ test('the timetable down: the tracked buses and a note, never "no departure"', a
   await assert.rejects(boardAt([], down), unknown(TIMETABLE_MISSING));
   // Down for this stop only, the landmark read before: still unknown.
   const landmark = NETWORK.timetableLandmark;
+  const [landmarkId] = stopByCode(landmark).ids;
   const here = (url) =>
-    url.includes(`_${landmark}&`)
-      ? stopTimesPayload(NOW_MS, [{ minutes: 20, stopId: landmark }])
+    url.includes(`_${landmarkId}&`)
+      ? stopTimesPayload(NOW_MS, [{ minutes: 20, stopId: landmarkId }])
       : down;
   await boardAt([], here, { stop: landmark });
   await assert.rejects(
@@ -619,10 +712,11 @@ test('the timetable down: the tracked buses and a note, never "no departure"', a
 test('nothing at the stop, the timetable known elsewhere: that is "no departure"', async () => {
   const landmark = NETWORK.timetableLandmark;
   assert.ok(stopByCode(landmark), 'the landmark is in the stop table');
+  const [landmarkId] = stopByCode(landmark).ids;
   const answers = (busy) => (url) =>
     stopTimesPayload(
       NOW_MS,
-      url.includes(`_${landmark}&`) ? [{ minutes: busy, stopId: landmark }] : [],
+      url.includes(`_${landmarkId}&`) ? [{ minutes: busy, stopId: landmarkId }] : [],
     );
   const board = await boardAt([], answers(20), { stop: '0001' });
   assert.deepEqual(board, { departures: [], incomplete: null });
@@ -633,7 +727,7 @@ test('nothing at the stop, the timetable known elsewhere: that is "no departure"
   });
   assert.deepEqual([lines(partial), partial.incomplete], [['A 5'], TIMETABLE_OUTDATED.partial]);
   // The landmark cannot be read: the timetable is not answering, nothing more is known.
-  const unread = (url) => (url.includes(`_${landmark}&`) ? down : stopTimesPayload(NOW_MS, []));
+  const unread = (url) => (url.includes(`_${landmarkId}&`) ? down : stopTimesPayload(NOW_MS, []));
   await assert.rejects(boardAt([], unread, { stop: '0001' }), unknown(TIMETABLE_MISSING));
 });
 

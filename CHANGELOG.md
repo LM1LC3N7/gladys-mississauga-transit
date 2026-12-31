@@ -47,6 +47,8 @@ the notes of the version's GitHub Release.
   are said unknown (999, "no data right now") instead of being shown as fresh.
 - A stop the timetable service refuses each time no longer deprives the others of their
   timetable.
+- A bus waiting at a stop, its arrival and its departure listed apart, is shown at the
+  time it leaves.
 - The logs hold neither the name of the house nor those of the stops.
 - Requests failing together no longer double the pause of a source each time (up to 6
   hours).
