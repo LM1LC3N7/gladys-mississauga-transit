@@ -1828,5 +1828,17 @@
     "name": "the stop before taken for the same stay",
     "from": "before?.stopId === update.stopId &&",
     "to": "before &&"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "the next trip of a detoured vehicle taken for the detoured one",
+    "from": "        tripUpdate?.properties.tripId ||\n        tripUpdate?.trip.affectedTripId ||\n",
+    "to": "        tripUpdate?.trip.affectedTripId ||\n        tripUpdate?.properties.tripId ||\n"
+  },
+  {
+    "file": "src/api/gtfsRealtime.js",
+    "name": "a trip named by its selector only is lost",
+    "from": "        tripUpdate?.trip.affectedTripId ||\n",
+    "to": ""
   }
 ]

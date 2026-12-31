@@ -87,10 +87,15 @@ google_transit.zip`): no form, no copy needed.
 - **The stop Transitous refused the least goes first at the end of a pause**
   (`letsOthersGo`, src/api/transitous.js): after a failure of Transitous of 20 minutes or
   more, a stop refused for good, first in the list, took the end of every pause and left
-  the others without a timetable. Simulated over 36 hours with 1 to 3 such stops, failures
-  of 20 to 240 minutes: 0 minutes lost.
+  the others without a timetable. Simulated over 36 hours with 10 stops (2026-12-31), minutes
+  without a timetable for the others: 1 to 7 with 1 to 3 such stops and a failure of up to
+  40 minutes; after 240 minutes, 1 with one such stop, 181 with two, 901 with three; after
+  600 minutes, 542 to 901 (605 with none: the pause itself).
 - **A trip sent in two updates, minutes apart**, keeps its planned time and direction on
   both (`pairCalls`, src/api/board.js), and is remembered until the later one has gone by.
+- **The decoder reads the trip_id of `trip_properties` before the `modified_trip`
+  selector** (2026-12-31): Guelph sends the next trip of a bus behind the selector of the
+  one on a detour. No effect at MiWay: no selector in the 2,028 updates of 7 reads.
 - **A stop listed twice in a row in one update** (arrival, then departure, of a stop where
   the bus waits; 2 trips in 2,671 at MiWay, every timing point at Guelph) is one passage,
   at the time the bus leaves (`readTripUpdate`, src/api/gtfsRealtime.js).
@@ -136,7 +141,7 @@ google_transit.zip`): no form, no copy needed.
   `padStart` never shortens). Run them again after a change of a guard.
   The 245 of 2026-12-30 (those of gladys-st-louis-transit for the shared files, and
   those of the board, the timetable and the scenes) were all killed that day. The
-  board, the decoder and the timetable again on 2026-12-31, with thirteen new ones.
+  board, the decoder and the timetable again on 2026-12-31, with thirteen new ones, then the 28 of the decoder (two new ones).
 - Check a route-wide MiWay alert with effect NO_SERVICE / REDUCED_SERVICE
   when one comes (only stop-level and OTHER_EFFECT alerts were live on
   2026-12-09).
