@@ -167,3 +167,9 @@ google_transit.zip`): no form, no copy needed.
 Review r2 minors: test the Date.now default of describeStop, lock the terms field written by update-stops with a test, read Express alerts at stop level.
 
 Next patch: at the same trip, stop and stop_sequence, the update that carries a vehicle must win over its copy without one (src/api/board.js, see gladys-halifax-transit 9b13890 and portage-horaire.md 2 bis); 12 passages of 65,978 measured here
+
+## Outage after 3 minutes (2026-12-31)
+
+- A failure of about 5 minutes can last 7 for the integration: after an error of the server the
+  pauses of `src/api/http.js` are 1, 2, then 4 minutes. The thresholds crossed meanwhile are then
+  lost, as before.
