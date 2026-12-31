@@ -165,3 +165,5 @@ google_transit.zip`): no form, no copy needed.
 ## Next patch
 
 Review r2 minors: test the Date.now default of describeStop, lock the terms field written by update-stops with a test, read Express alerts at stop level.
+
+Next patch: at the same trip, stop and stop_sequence, the update that carries a vehicle must win over its copy without one (src/api/board.js, see gladys-halifax-transit 9b13890 and portage-horaire.md 2 bis); 12 passages of 65,978 measured here
